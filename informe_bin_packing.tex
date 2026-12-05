@@ -352,7 +352,7 @@ proyecto/
 
 \section{Resultados}\label{sec:resultados}
 
-Presentamos resúmenes por tamaño $n$ y tipo de instancia (promedio de $K=20$ instancias); las mediciones individuales están en los archivos CSV del anexo. Las columnas de mínimo, máximo y mediana están en el Apéndice~\ref{ap:stats}.
+Presentamos resúmenes por tamaño $n$ y tipo de instancia (promedio de $K=20$ instancias); las mediciones individuales están en los archivos CSV del anexo. Las columnas de mínimo, máximo, mediana y desviación estándar muestral están en el Apéndice~\ref{ap:stats}.
 
 \subsection{Tiempos en Python}
 
@@ -574,7 +574,11 @@ Para la DP, el crecimiento por objeto adicional debería ser $2(n+1)/n$. Medimos
 
 \textbf{Tipo de instancia (sí o no).} Es el factor que más afecta al backtracking: con respuesta sí, el tiempo en C en $n=28$ es unas 4\,251 veces menor que con respuesta no. Las DP y el voraz no dependen del tipo.
 
-\textbf{Variabilidad.} Medimos cada pareja (instancia, estrategia) una sola vez, así que la dispersión que observamos mezcla la diferencia entre instancias y el ruido de la medición. Para la DP el mínimo y el máximo de las 20 instancias están relativamente cerca (tabulación en Python, $n=16$: de 323.2 a 685.4\,ms), como era de esperar porque hace siempre el mismo trabajo. Para el backtracking la dispersión es grande (Python, $n=15$: de 1.212 a 13.15\,ms; C, $n=28$: de 271.7 a 18\,097\,ms), y es dispersión de la \emph{instancia}, no de la medición. La Figura~\ref{fig:bt} muestra las 20 mediciones individuales.
+\textbf{Variabilidad.} Medimos cada pareja (instancia, estrategia) una sola vez, así que la dispersión que observamos mezcla la diferencia entre instancias y el ruido de la medición. Para la DP el mínimo y el máximo de las 20 instancias están relativamente cerca (tabulación en Python, $n=16$: de 323.2 a 685.4\,ms), como era de esperar porque hace siempre el mismo trabajo. Para el backtracking la dispersión es grande (Python, $n=15$: de 1.212 a 13.15\,ms; C, $n=28$: de 271.7 a 18\,097\,ms), y es en buena parte dispersión de la \emph{instancia} (cuánto poda cada una), aunque con una sola medición no podemos separarla del ruido. La Figura~\ref{fig:bt} muestra las 20 mediciones individuales.
+
+La desviación estándar muestral lo confirma. El coeficiente de variación $s/\text{promedio}$ de la tabulación en Python con $n=16$ es 0,20, el del backtracking en el mismo caso es 0,69 y el del backtracking en C con $n=28$ es 1,59. El diagrama de cajas de la Figura~\ref{fig:cajas} muestra la misma diferencia: la caja de la DP es angosta y las del backtracking se extienden sobre uno o más órdenes de magnitud.
+
+\fig{fig8_cajas.png}{0.98}{Variación entre las 20 instancias (respuesta no) en Python con $n=16$ y en C con $n=22$, en escala logarítmica. La caja va del primer al tercer cuartil, la línea es la mediana y los puntos son valores atípicos.\label{fig:cajas}}
 
 \textbf{Estructura de las instancias.} Como los objetos miden entre 9 y 13 con $C=30$, cada recipiente lleva 2 o 3 objetos y el espacio sobrante es pequeño; esto hace que las respuestas \emph{no} con $k=\mathrm{OPT}-1$ obliguen a explorar bastante. No sabemos cómo se comportarían las estrategias con objetos muy pequeños (muchos por recipiente) o con una mezcla de grandes y pequeños.
 
@@ -599,14 +603,13 @@ Para la DP, el crecimiento por objeto adicional debería ser $2(n+1)/n$. Medimos
 \end{itemize}
 En conjunto, las conclusiones sobre el \emph{orden de crecimiento} y la comparación entre estrategias son sólidas porque cada estrategia sigue la curva teórica en todo el rango medido. Son más débiles las conclusiones sobre cifras absolutas, sobre el voraz en tamaños grandes y sobre el comportamiento del backtracking en otras familias de instancias.
 
-\subsection{Preguntas abiertas y experimentos futuros}
+\subsection{Preguntas abiertas y experimentos futuros}\label{sec:futuro}
 
 \begin{itemize}
-  \item ¿A partir de qué $n$ la DP supera al backtracking en respuestas \emph{no}? (Requiere una DP en C con $n\ge 26$: la tabla de $2^{26}$ enteros ocupa unos 256\,MB.)
+  \item ¿A partir de qué $n$ la DP supera al backtracking en respuestas \emph{no}? Requiere una DP en C con $n\ge 26$, cuya tabla de $2^{26}$ enteros ocupa unos 256\,MB.
   \item ¿Cómo cambian los resultados con otras familias de instancias (objetos pequeños, mezcla de tamaños, capacidades grandes)?
   \item ¿Cuánto se reduce el error del voraz con heurísticas mejores (Best Fit Decreasing, búsqueda local)?
-  \item Repetir cada medición varias veces por instancia y en varios equipos para cuantificar el ruido.
-  \item Medir la memoria también en C.
+  \item ¿Cuánto del ruido viene de la medición y cuánto de la instancia? Repetir cada medición varias veces y en más equipos permitiría separarlos.
 \end{itemize}
 
 \section{Conclusiones}\label{sec:conclusiones}
@@ -615,8 +618,8 @@ En conjunto, las conclusiones sobre el \emph{orden de crecimiento} y la comparac
   \item \textbf{Hallazgos clave.} Las cuatro estrategias exactas devuelven siempre la misma respuesta, pero a costos muy distintos: la exhaustiva es inviable desde $n\approx10$; el backtracking con poda fue la más rápida pero con tiempo muy variable en respuestas negativas; la DP tiene un tiempo predecible $\Theta(n\,2^n)$ a cambio de memoria exponencial; el voraz es el más rápido pero no es exacto (acierto de 30\,\% en el peor tamaño medido). Los conteos teóricos explican los tiempos medidos en todos los casos en que se pueden calcular.
   \item \textbf{Implicaciones prácticas.} Para $n$ pequeño o mediano, el backtracking con buenas podas es una buena opción exacta; si se necesita un tiempo predecible y $n\lesssim22$, la DP sobre subconjuntos; si basta una respuesta aproximada y $n$ es grande, FFD. Implementar en C reduce los tiempos unas 26 a 110 veces, pero no cambia qué algoritmos son viables. Al cambiar de equipo los tiempos variaron hasta unas 4,8 veces (en Python, la nube frente al Laptop~1) y nada en la forma del crecimiento ni en el orden entre estrategias.
   \item \textbf{Lecciones aprendidas.} Contar la operación básica y dividir el tiempo entre ese conteo es una forma sencilla de comprobar un análisis teórico. El filtro de instancias triviales fue decisivo: sin él, muchas respuestas \emph{no} se descartaban solo sumando y el experimento medía poco. Y las comparaciones entre estrategias dependen de la familia de instancias, por lo que hay que reportarla.
-  \item \textbf{Uso de IA.} \porcompletar{[COMPLETAR POR EL GRUPO: borrador a ajustar con lo que realmente hicieron.]} Usamos Claude (Anthropic) como asistente para escribir el código del notebook, las estrategias en Python y en C, las pruebas automáticas, el análisis de complejidad y el borrador de este informe. \porcompletar{[Indicar quién revisó qué: p. ej., quién leyó y entendió cada algoritmo, quién ejecutó el experimento en su equipo y qué se verificó a mano. Indicar también qué errores de la IA se encontraron y corrigieron.]} Para limitar el riesgo de errores de la IA, validamos las estrategias exactas contra una fuerza bruta de referencia, verificamos propiedades matemáticas con pruebas automáticas y comprobamos que Python y C dan las mismas respuestas en todas las instancias.
-  \item \textbf{Trabajo futuro.} Ver las preguntas abiertas de la sección anterior.
+  \item \textbf{Uso de IA.} Utilizamos Claude (Anthropic) como herramienta de apoyo en el desarrollo del proyecto, en cuatro áreas: (1) \emph{diseño algorítmico}: identificación de literatura y algoritmos existentes para el enfoque voraz, lo que nos permitió encontrar e implementar la heurística First Fit Decreasing (FFD); (2) \emph{migración e integración}: traducción de secciones clave de los algoritmos de Python a C, implementación del temporizador en C y su integración con el notebook principal; (3) \emph{pruebas y validación}: generación de instancias de prueba y casos borde para evaluar la robustez del código; y (4) \emph{evaluación de rendimiento}: ejecución de pruebas en su entorno virtual (la nube de este informe) para comparar tiempos y verificar posibles variaciones de desempeño. Además, Claude ayudó a redactar el borrador del informe y el análisis de complejidad. Para limitar el riesgo de errores de la IA, validamos las estrategias exactas contra una fuerza bruta de referencia, verificamos propiedades matemáticas con pruebas automáticas y comprobamos que Python y C dan las mismas respuestas en todas las instancias.
+  \item \textbf{Trabajo futuro.} Medir la DP en C con $n\ge26$, probar otras familias de instancias y heurísticas voraces mejores, y repetir las mediciones para separar el ruido de la variación entre instancias (Sección~\ref{sec:futuro}).
 \end{enumerate}
 
 \begin{thebibliography}{99}
@@ -634,65 +637,65 @@ En conjunto, las conclusiones sobre el \emph{orden de crecimiento} y la comparac
 \section*{Anexos}
 
 \begin{itemize}
-  \item \textbf{Código} (zip \texttt{codigo\_y\_datos.zip}): \texttt{proyecto\_bin\_packing.ipynb}, \texttt{bin\_packing.c}, \texttt{codigo/algoritmos.py} y las pruebas unitarias \texttt{codigo/test\_algoritmos.py}. Enlace al repositorio: \porcompletar{[COMPLETAR: enlace a GitHub u otro repositorio]}.
-  \item \textbf{Datos del experimento:} \texttt{resultados\_python\_<equipo>.csv}, \texttt{resultados\_c\_<equipo>.csv}, \texttt{resumen\_<equipo>.json} e \texttt{instancias.txt}. Enlace: \porcompletar{[COMPLETAR: enlace a los datos]}.
+  \item \textbf{Código} (zip \texttt{bin-packing.zip}): \texttt{proyecto\_bin\_packing.ipynb}, \texttt{bin\_packing.c}, \texttt{codigo/algoritmos.py} y las pruebas unitarias \texttt{codigo/test\_algoritmos.py}. Repositorio: \url{https://github.com/Samrosso07/bin-packing}.
+  \item \textbf{Datos del experimento:} \texttt{resultados\_python\_<equipo>.csv}, \texttt{resultados\_c\_<equipo>.csv}, \texttt{resumen\_<equipo>.json} e \texttt{instancias.txt}. Están en el mismo repositorio: \url{https://github.com/Samrosso07/bin-packing}.
   \item \textbf{Figuras} en formato PNG (carpeta \texttt{figuras/}).
 \end{itemize}
 
 \appendix
 \section{Estadísticas completas (respuesta no)}\label{ap:stats}
 
-Mínimo, máximo, promedio y mediana de las $K=20$ mediciones de cada combinación (ms).
+Mínimo, máximo, promedio, mediana y desviación estándar muestral ($s$, con divisor $K-1$) de las $K=20$ mediciones de cada combinación (ms). La última columna es el coeficiente de variación $s/\text{promedio}$.
 
 \begin{table}[H]
 \centering\scriptsize
-\begin{tabular}{@{}lccrrrr@{}}
+\begin{tabular}{@{}lccrrrrrr@{}}
 \toprule
-Estrategia & $n$ & $K$ & Mínimo & Máximo & Promedio & Mediana \\
+Estrategia & $n$ & $K$ & Mínimo & Máximo & Promedio & Mediana & $s$ & $s/$prom. \\
 \midrule
-Exhaustiva & 8 & 20 & 7.492 & 23.35 & 12.62 & 10.96 \\
-Exhaustiva & 9 & 20 & 29.52 & 964.5 & 588.8 & 605.3 \\
-Exhaustiva & 10 & 20 & 2\,118 & 2\,745 & 2\,449 & 2\,485 \\
+Exhaustiva & 8 & 20 & 7.492 & 23.35 & 12.62 & 10.96 & 4.701 & 0.37 \\
+Exhaustiva & 9 & 20 & 29.52 & 964.5 & 588.8 & 605.3 & 158.9 & 0.27 \\
+Exhaustiva & 10 & 20 & 2\,118 & 2\,745 & 2\,449 & 2\,485 & 228.4 & 0.09 \\
 \midrule
-Backtracking & 8 & 20 & 0.0203 & 0.0863 & 0.0454 & 0.0357 \\
-Backtracking & 9 & 20 & 0.0606 & 0.4319 & 0.1541 & 0.1122 \\
-Backtracking & 10 & 20 & 0.0662 & 0.3249 & 0.1815 & 0.1708 \\
-Backtracking & 11 & 20 & 0.1300 & 0.7746 & 0.2927 & 0.1989 \\
-Backtracking & 12 & 20 & 0.2852 & 1.860 & 0.8772 & 0.7816 \\
-Backtracking & 13 & 20 & 0.2422 & 2.314 & 0.8545 & 0.6214 \\
-Backtracking & 14 & 20 & 0.2963 & 6.749 & 2.273 & 1.952 \\
-Backtracking & 15 & 20 & 1.212 & 13.15 & 5.564 & 4.920 \\
-Backtracking & 16 & 20 & 1.967 & 30.49 & 8.705 & 6.746 \\
+Backtracking & 8 & 20 & 0.0203 & 0.0863 & 0.0454 & 0.0357 & 0.0211 & 0.46 \\
+Backtracking & 9 & 20 & 0.0606 & 0.4319 & 0.1541 & 0.1122 & 0.0886 & 0.57 \\
+Backtracking & 10 & 20 & 0.0662 & 0.3249 & 0.1815 & 0.1708 & 0.0927 & 0.51 \\
+Backtracking & 11 & 20 & 0.1300 & 0.7746 & 0.2927 & 0.1989 & 0.1978 & 0.68 \\
+Backtracking & 12 & 20 & 0.2852 & 1.860 & 0.8772 & 0.7816 & 0.4704 & 0.54 \\
+Backtracking & 13 & 20 & 0.2422 & 2.314 & 0.8545 & 0.6214 & 0.6445 & 0.75 \\
+Backtracking & 14 & 20 & 0.2963 & 6.749 & 2.273 & 1.952 & 1.496 & 0.66 \\
+Backtracking & 15 & 20 & 1.212 & 13.15 & 5.564 & 4.920 & 3.316 & 0.60 \\
+Backtracking & 16 & 20 & 1.967 & 30.49 & 8.705 & 6.746 & 6.024 & 0.69 \\
 \midrule
-Memorización & 8 & 20 & 0.6162 & 2.118 & 0.9515 & 0.6854 \\
-Memorización & 9 & 20 & 1.436 & 6.018 & 2.326 & 1.527 \\
-Memorización & 10 & 20 & 3.196 & 8.546 & 4.639 & 3.498 \\
-Memorización & 11 & 20 & 7.123 & 15.71 & 9.704 & 8.886 \\
-Memorización & 12 & 20 & 17.33 & 48.78 & 23.28 & 20.48 \\
-Memorización & 13 & 20 & 36.57 & 81.43 & 52.15 & 50.95 \\
-Memorización & 14 & 20 & 88.44 & 139.6 & 107.0 & 106.1 \\
-Memorización & 15 & 20 & 206.2 & 339.5 & 250.9 & 250.7 \\
-Memorización & 16 & 20 & 429.6 & 805.3 & 524.6 & 496.5 \\
+Memorización & 8 & 20 & 0.6162 & 2.118 & 0.9515 & 0.6854 & 0.4534 & 0.48 \\
+Memorización & 9 & 20 & 1.436 & 6.018 & 2.326 & 1.527 & 1.409 & 0.61 \\
+Memorización & 10 & 20 & 3.196 & 8.546 & 4.639 & 3.498 & 1.829 & 0.39 \\
+Memorización & 11 & 20 & 7.123 & 15.71 & 9.704 & 8.886 & 2.495 & 0.26 \\
+Memorización & 12 & 20 & 17.33 & 48.78 & 23.28 & 20.48 & 7.610 & 0.33 \\
+Memorización & 13 & 20 & 36.57 & 81.43 & 52.15 & 50.95 & 11.83 & 0.23 \\
+Memorización & 14 & 20 & 88.44 & 139.6 & 107.0 & 106.1 & 13.11 & 0.12 \\
+Memorización & 15 & 20 & 206.2 & 339.5 & 250.9 & 250.7 & 33.96 & 0.14 \\
+Memorización & 16 & 20 & 429.6 & 805.3 & 524.6 & 496.5 & 88.50 & 0.17 \\
 \midrule
-Tabulación & 8 & 20 & 0.4850 & 1.902 & 0.7538 & 0.4932 \\
-Tabulación & 9 & 20 & 1.097 & 5.164 & 1.780 & 1.147 \\
-Tabulación & 10 & 20 & 2.431 & 6.620 & 3.811 & 2.970 \\
-Tabulación & 11 & 20 & 5.352 & 14.22 & 8.512 & 7.446 \\
-Tabulación & 12 & 20 & 11.85 & 29.07 & 15.78 & 14.64 \\
-Tabulación & 13 & 20 & 28.82 & 77.02 & 39.83 & 38.40 \\
-Tabulación & 14 & 20 & 64.01 & 105.7 & 82.39 & 81.83 \\
-Tabulación & 15 & 20 & 156.2 & 376.9 & 203.1 & 195.7 \\
-Tabulación & 16 & 20 & 323.2 & 685.4 & 412.3 & 394.5 \\
+Tabulación & 8 & 20 & 0.4850 & 1.902 & 0.7538 & 0.4932 & 0.4836 & 0.64 \\
+Tabulación & 9 & 20 & 1.097 & 5.164 & 1.780 & 1.147 & 1.128 & 0.63 \\
+Tabulación & 10 & 20 & 2.431 & 6.620 & 3.811 & 2.970 & 1.626 & 0.43 \\
+Tabulación & 11 & 20 & 5.352 & 14.22 & 8.512 & 7.446 & 3.136 & 0.37 \\
+Tabulación & 12 & 20 & 11.85 & 29.07 & 15.78 & 14.64 & 4.019 & 0.25 \\
+Tabulación & 13 & 20 & 28.82 & 77.02 & 39.83 & 38.40 & 10.51 & 0.26 \\
+Tabulación & 14 & 20 & 64.01 & 105.7 & 82.39 & 81.83 & 10.96 & 0.13 \\
+Tabulación & 15 & 20 & 156.2 & 376.9 & 203.1 & 195.7 & 48.29 & 0.24 \\
+Tabulación & 16 & 20 & 323.2 & 685.4 & 412.3 & 394.5 & 83.89 & 0.20 \\
 \midrule
-Voraz (FFD) & 8 & 20 & 0.00510 & 0.0216 & 0.00940 & 0.00735 \\
-Voraz (FFD) & 9 & 20 & 0.00710 & 0.0227 & 0.0104 & 0.00915 \\
-Voraz (FFD) & 10 & 20 & 0.00740 & 0.0234 & 0.0136 & 0.0118 \\
-Voraz (FFD) & 11 & 20 & 0.0110 & 0.0238 & 0.0158 & 0.0140 \\
-Voraz (FFD) & 12 & 20 & 0.0115 & 0.0328 & 0.0158 & 0.0138 \\
-Voraz (FFD) & 13 & 20 & 0.0132 & 0.0263 & 0.0181 & 0.0174 \\
-Voraz (FFD) & 14 & 20 & 0.0140 & 0.0306 & 0.0187 & 0.0154 \\
-Voraz (FFD) & 15 & 20 & 0.0147 & 0.0346 & 0.0217 & 0.0218 \\
-Voraz (FFD) & 16 & 20 & 0.0151 & 0.0381 & 0.0210 & 0.0164 \\
+Voraz (FFD) & 8 & 20 & 0.00510 & 0.0216 & 0.00940 & 0.00735 & 0.00465 & 0.49 \\
+Voraz (FFD) & 9 & 20 & 0.00710 & 0.0227 & 0.0104 & 0.00915 & 0.00405 & 0.39 \\
+Voraz (FFD) & 10 & 20 & 0.00740 & 0.0234 & 0.0136 & 0.0118 & 0.00526 & 0.39 \\
+Voraz (FFD) & 11 & 20 & 0.0110 & 0.0238 & 0.0158 & 0.0140 & 0.00395 & 0.25 \\
+Voraz (FFD) & 12 & 20 & 0.0115 & 0.0328 & 0.0158 & 0.0138 & 0.00497 & 0.31 \\
+Voraz (FFD) & 13 & 20 & 0.0132 & 0.0263 & 0.0181 & 0.0174 & 0.00452 & 0.25 \\
+Voraz (FFD) & 14 & 20 & 0.0140 & 0.0306 & 0.0187 & 0.0154 & 0.00604 & 0.32 \\
+Voraz (FFD) & 15 & 20 & 0.0147 & 0.0346 & 0.0217 & 0.0218 & 0.00671 & 0.31 \\
+Voraz (FFD) & 16 & 20 & 0.0151 & 0.0381 & 0.0210 & 0.0164 & 0.00734 & 0.35 \\
 \bottomrule
 \end{tabular}
 \caption{Python (ms).}
@@ -700,71 +703,71 @@ Voraz (FFD) & 16 & 20 & 0.0151 & 0.0381 & 0.0210 & 0.0164 \\
 
 \begin{table}[H]
 \centering\scriptsize
-\begin{tabular}{@{}lccrrrr@{}}
+\begin{tabular}{@{}lccrrrrrr@{}}
 \toprule
-Estrategia & $n$ & $K$ & Mínimo & Máximo & Promedio & Mediana \\
+Estrategia & $n$ & $K$ & Mínimo & Máximo & Promedio & Mediana & $s$ & $s/$prom. \\
 \midrule
-Exhaustiva & 8 & 20 & 0.0905 & 0.2436 & 0.1246 & 0.0912 \\
-Exhaustiva & 9 & 20 & 0.2865 & 8.259 & 5.506 & 5.760 \\
-Exhaustiva & 10 & 20 & 17.39 & 35.37 & 22.25 & 21.63 \\
+Exhaustiva & 8 & 20 & 0.0905 & 0.2436 & 0.1246 & 0.0912 & 0.0549 & 0.44 \\
+Exhaustiva & 9 & 20 & 0.2865 & 8.259 & 5.506 & 5.760 & 1.963 & 0.36 \\
+Exhaustiva & 10 & 20 & 17.39 & 35.37 & 22.25 & 21.63 & 4.115 & 0.18 \\
 \midrule
-Backtracking & 8 & 20 & 0.00060 & 0.00140 & 0.00088 & 0.00085 \\
-Backtracking & 9 & 20 & 0.00150 & 0.00530 & 0.00305 & 0.00270 \\
-Backtracking & 10 & 20 & 0.00170 & 0.00450 & 0.00297 & 0.00280 \\
-Backtracking & 11 & 20 & 0.00270 & 0.00950 & 0.00493 & 0.00430 \\
-Backtracking & 12 & 20 & 0.00660 & 0.1726 & 0.0218 & 0.0106 \\
-Backtracking & 13 & 20 & 0.00530 & 0.0373 & 0.0126 & 0.0117 \\
-Backtracking & 14 & 20 & 0.00530 & 0.0652 & 0.0326 & 0.0329 \\
-Backtracking & 15 & 20 & 0.0210 & 0.8488 & 0.0918 & 0.0512 \\
-Backtracking & 16 & 20 & 0.0327 & 0.9212 & 0.1334 & 0.0693 \\
-Backtracking & 18 & 20 & 0.0874 & 2.288 & 0.6528 & 0.3875 \\
-Backtracking & 20 & 20 & 0.4776 & 6.221 & 2.372 & 1.728 \\
-Backtracking & 22 & 20 & 2.190 & 43.11 & 15.96 & 14.85 \\
-Backtracking & 24 & 20 & 5.519 & 193.2 & 45.08 & 25.82 \\
-Backtracking & 26 & 20 & 20.78 & 1\,170 & 191.3 & 79.14 \\
-Backtracking & 28 & 20 & 271.7 & 18\,097 & 2\,460 & 1\,314 \\
+Backtracking & 8 & 20 & 0.00060 & 0.00140 & 0.00088 & 0.00085 & 0.00022 & 0.25 \\
+Backtracking & 9 & 20 & 0.00150 & 0.00530 & 0.00305 & 0.00270 & 0.00102 & 0.34 \\
+Backtracking & 10 & 20 & 0.00170 & 0.00450 & 0.00297 & 0.00280 & 0.00080 & 0.27 \\
+Backtracking & 11 & 20 & 0.00270 & 0.00950 & 0.00493 & 0.00430 & 0.00180 & 0.36 \\
+Backtracking & 12 & 20 & 0.00660 & 0.1726 & 0.0218 & 0.0106 & 0.0367 & 1.68 \\
+Backtracking & 13 & 20 & 0.00530 & 0.0373 & 0.0126 & 0.0117 & 0.00730 & 0.58 \\
+Backtracking & 14 & 20 & 0.00530 & 0.0652 & 0.0326 & 0.0329 & 0.0179 & 0.55 \\
+Backtracking & 15 & 20 & 0.0210 & 0.8488 & 0.0918 & 0.0512 & 0.1793 & 1.95 \\
+Backtracking & 16 & 20 & 0.0327 & 0.9212 & 0.1334 & 0.0693 & 0.1936 & 1.45 \\
+Backtracking & 18 & 20 & 0.0874 & 2.288 & 0.6528 & 0.3875 & 0.6938 & 1.06 \\
+Backtracking & 20 & 20 & 0.4776 & 6.221 & 2.372 & 1.728 & 1.677 & 0.71 \\
+Backtracking & 22 & 20 & 2.190 & 43.11 & 15.96 & 14.85 & 11.61 & 0.73 \\
+Backtracking & 24 & 20 & 5.519 & 193.2 & 45.08 & 25.82 & 47.14 & 1.05 \\
+Backtracking & 26 & 20 & 20.78 & 1\,170 & 191.3 & 79.14 & 277.0 & 1.45 \\
+Backtracking & 28 & 20 & 271.7 & 18\,097 & 2\,460 & 1\,314 & 3\,903 & 1.59 \\
 \midrule
-Memorización & 8 & 20 & 0.0166 & 0.0265 & 0.0194 & 0.0184 \\
-Memorización & 9 & 20 & 0.0360 & 0.0564 & 0.0425 & 0.0410 \\
-Memorización & 10 & 20 & 0.0782 & 0.2385 & 0.0976 & 0.0872 \\
-Memorización & 11 & 20 & 0.1616 & 0.2467 & 0.1936 & 0.1930 \\
-Memorización & 12 & 20 & 0.3352 & 0.9943 & 0.5011 & 0.4602 \\
-Memorización & 13 & 20 & 0.7756 & 3.450 & 1.306 & 1.147 \\
-Memorización & 14 & 20 & 1.602 & 4.297 & 2.085 & 1.829 \\
-Memorización & 15 & 20 & 3.285 & 6.597 & 4.200 & 3.647 \\
-Memorización & 16 & 20 & 7.080 & 12.28 & 8.781 & 8.586 \\
-Memorización & 18 & 20 & 38.38 & 84.57 & 55.18 & 52.88 \\
-Memorización & 20 & 20 & 258.6 & 355.9 & 289.0 & 287.7 \\
-Memorización & 22 & 20 & 1\,348 & 1\,751 & 1\,436 & 1\,413 \\
+Memorización & 8 & 20 & 0.0166 & 0.0265 & 0.0194 & 0.0184 & 0.00313 & 0.16 \\
+Memorización & 9 & 20 & 0.0360 & 0.0564 & 0.0425 & 0.0410 & 0.00570 & 0.13 \\
+Memorización & 10 & 20 & 0.0782 & 0.2385 & 0.0976 & 0.0872 & 0.0344 & 0.35 \\
+Memorización & 11 & 20 & 0.1616 & 0.2467 & 0.1936 & 0.1930 & 0.0214 & 0.11 \\
+Memorización & 12 & 20 & 0.3352 & 0.9943 & 0.5011 & 0.4602 & 0.1540 & 0.31 \\
+Memorización & 13 & 20 & 0.7756 & 3.450 & 1.306 & 1.147 & 0.6766 & 0.52 \\
+Memorización & 14 & 20 & 1.602 & 4.297 & 2.085 & 1.829 & 0.6064 & 0.29 \\
+Memorización & 15 & 20 & 3.285 & 6.597 & 4.200 & 3.647 & 1.055 & 0.25 \\
+Memorización & 16 & 20 & 7.080 & 12.28 & 8.781 & 8.586 & 1.566 & 0.18 \\
+Memorización & 18 & 20 & 38.38 & 84.57 & 55.18 & 52.88 & 13.55 & 0.25 \\
+Memorización & 20 & 20 & 258.6 & 355.9 & 289.0 & 287.7 & 19.24 & 0.07 \\
+Memorización & 22 & 20 & 1\,348 & 1\,751 & 1\,436 & 1\,413 & 90.88 & 0.06 \\
 \midrule
-Tabulación & 8 & 20 & 0.0141 & 0.0252 & 0.0178 & 0.0166 \\
-Tabulación & 9 & 20 & 0.0406 & 0.0643 & 0.0476 & 0.0474 \\
-Tabulación & 10 & 20 & 0.0970 & 0.1210 & 0.1029 & 0.1013 \\
-Tabulación & 11 & 20 & 0.1828 & 0.2448 & 0.2073 & 0.2047 \\
-Tabulación & 12 & 20 & 0.3889 & 0.6694 & 0.5035 & 0.4901 \\
-Tabulación & 13 & 20 & 0.8958 & 3.803 & 1.556 & 1.164 \\
-Tabulación & 14 & 20 & 1.797 & 5.113 & 2.560 & 1.948 \\
-Tabulación & 15 & 20 & 3.516 & 5.257 & 4.143 & 3.777 \\
-Tabulación & 16 & 20 & 7.237 & 11.41 & 9.018 & 9.060 \\
-Tabulación & 18 & 20 & 33.39 & 52.46 & 40.91 & 41.64 \\
-Tabulación & 20 & 20 & 133.5 & 194.5 & 148.7 & 145.4 \\
-Tabulación & 22 & 20 & 583.1 & 773.6 & 624.1 & 612.4 \\
+Tabulación & 8 & 20 & 0.0141 & 0.0252 & 0.0178 & 0.0166 & 0.00349 & 0.20 \\
+Tabulación & 9 & 20 & 0.0406 & 0.0643 & 0.0476 & 0.0474 & 0.00557 & 0.12 \\
+Tabulación & 10 & 20 & 0.0970 & 0.1210 & 0.1029 & 0.1013 & 0.00651 & 0.06 \\
+Tabulación & 11 & 20 & 0.1828 & 0.2448 & 0.2073 & 0.2047 & 0.0146 & 0.07 \\
+Tabulación & 12 & 20 & 0.3889 & 0.6694 & 0.5035 & 0.4901 & 0.0871 & 0.17 \\
+Tabulación & 13 & 20 & 0.8958 & 3.803 & 1.556 & 1.164 & 0.9337 & 0.60 \\
+Tabulación & 14 & 20 & 1.797 & 5.113 & 2.560 & 1.948 & 1.058 & 0.41 \\
+Tabulación & 15 & 20 & 3.516 & 5.257 & 4.143 & 3.777 & 0.6164 & 0.15 \\
+Tabulación & 16 & 20 & 7.237 & 11.41 & 9.018 & 9.060 & 1.073 & 0.12 \\
+Tabulación & 18 & 20 & 33.39 & 52.46 & 40.91 & 41.64 & 4.662 & 0.11 \\
+Tabulación & 20 & 20 & 133.5 & 194.5 & 148.7 & 145.4 & 14.53 & 0.10 \\
+Tabulación & 22 & 20 & 583.1 & 773.6 & 624.1 & 612.4 & 43.44 & 0.07 \\
 \midrule
-Voraz (FFD) & 8 & 20 & 0.00010 & 0.00040 & 0.00024 & 0.00020 \\
-Voraz (FFD) & 9 & 20 & 0.00030 & 0.00050 & 0.00039 & 0.00040 \\
-Voraz (FFD) & 10 & 20 & 0.00030 & 0.00060 & 0.00043 & 0.00040 \\
-Voraz (FFD) & 11 & 20 & 0.00020 & 0.00050 & 0.00034 & 0.00030 \\
-Voraz (FFD) & 12 & 20 & 0.00030 & 0.00180 & 0.00059 & 0.00050 \\
-Voraz (FFD) & 13 & 20 & 0.00040 & 0.00120 & 0.00068 & 0.00070 \\
-Voraz (FFD) & 14 & 20 & 0.00040 & 0.00120 & 0.00061 & 0.00060 \\
-Voraz (FFD) & 15 & 20 & 0.00040 & 0.00100 & 0.00065 & 0.00065 \\
-Voraz (FFD) & 16 & 20 & 0.00060 & 0.00100 & 0.00074 & 0.00070 \\
-Voraz (FFD) & 18 & 20 & 0.00070 & 0.00140 & 0.00088 & 0.00080 \\
-Voraz (FFD) & 20 & 20 & 0.00080 & 0.00140 & 0.00100 & 0.00100 \\
-Voraz (FFD) & 22 & 20 & 0.00080 & 0.00130 & 0.00108 & 0.00110 \\
-Voraz (FFD) & 24 & 20 & 0.00060 & 0.00140 & 0.00110 & 0.00110 \\
-Voraz (FFD) & 26 & 20 & 0.00110 & 0.00150 & 0.00124 & 0.00120 \\
-Voraz (FFD) & 28 & 20 & 0.00120 & 0.00280 & 0.00146 & 0.00135 \\
+Voraz (FFD) & 8 & 20 & 0.00010 & 0.00040 & 0.00024 & 0.00020 & 0.00009 & 0.37 \\
+Voraz (FFD) & 9 & 20 & 0.00030 & 0.00050 & 0.00039 & 0.00040 & 0.00006 & 0.16 \\
+Voraz (FFD) & 10 & 20 & 0.00030 & 0.00060 & 0.00043 & 0.00040 & 0.00006 & 0.15 \\
+Voraz (FFD) & 11 & 20 & 0.00020 & 0.00050 & 0.00034 & 0.00030 & 0.00008 & 0.24 \\
+Voraz (FFD) & 12 & 20 & 0.00030 & 0.00180 & 0.00059 & 0.00050 & 0.00032 & 0.54 \\
+Voraz (FFD) & 13 & 20 & 0.00040 & 0.00120 & 0.00068 & 0.00070 & 0.00017 & 0.25 \\
+Voraz (FFD) & 14 & 20 & 0.00040 & 0.00120 & 0.00061 & 0.00060 & 0.00019 & 0.31 \\
+Voraz (FFD) & 15 & 20 & 0.00040 & 0.00100 & 0.00065 & 0.00065 & 0.00012 & 0.19 \\
+Voraz (FFD) & 16 & 20 & 0.00060 & 0.00100 & 0.00074 & 0.00070 & 0.00009 & 0.13 \\
+Voraz (FFD) & 18 & 20 & 0.00070 & 0.00140 & 0.00088 & 0.00080 & 0.00017 & 0.19 \\
+Voraz (FFD) & 20 & 20 & 0.00080 & 0.00140 & 0.00100 & 0.00100 & 0.00016 & 0.16 \\
+Voraz (FFD) & 22 & 20 & 0.00080 & 0.00130 & 0.00108 & 0.00110 & 0.00017 & 0.16 \\
+Voraz (FFD) & 24 & 20 & 0.00060 & 0.00140 & 0.00110 & 0.00110 & 0.00018 & 0.16 \\
+Voraz (FFD) & 26 & 20 & 0.00110 & 0.00150 & 0.00124 & 0.00120 & 0.00009 & 0.07 \\
+Voraz (FFD) & 28 & 20 & 0.00120 & 0.00280 & 0.00146 & 0.00135 & 0.00035 & 0.24 \\
 \bottomrule
 \end{tabular}
 \caption{C (ms).}
