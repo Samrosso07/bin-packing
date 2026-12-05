@@ -1,0 +1,812 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,provide=*]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\setlist[itemize]{itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{itemsep=2pt,topsep=3pt}
+\newcommand{\fig}[3]{\begin{figure}[H]\centering\includegraphics[width=#2\textwidth]{figuras/#1}\caption{#3}\end{figure}}
+\newcommand{\porcompletar}[1]{{\color{red}#1}}
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,frame=single,breaklines=true}
+% pseudocodigo en espanol
+\algrenewcommand\algorithmicfor{\textbf{para}}
+\algrenewcommand\algorithmicdo{\textbf{hacer}}
+\algrenewcommand\algorithmicif{\textbf{si}}
+\algrenewcommand\algorithmicthen{\textbf{entonces}}
+\algrenewcommand\algorithmicelse{\textbf{si no}}
+\algrenewcommand\algorithmicend{\textbf{fin}}
+\algrenewcommand\algorithmicreturn{\textbf{retornar}}
+\algrenewcommand\algorithmicfunction{\textbf{función}}
+\algrenewcommand\textproc[1]{\textsf{#1}}
+\floatname{algorithm}{Algoritmo}
+\renewcommand{\listalgorithmname}{Lista de algoritmos}
+
+\title{\textbf{Backtracking, programación dinámica y heurística voraz frente a la búsqueda exhaustiva en el problema de empaquetado en recipientes (Bin Packing): un estudio experimental en Python y C}}
+\author{Samuel Rosso Alzate \and Jacobo Vasco Correa}
+\date{}
+
+\emergencystretch=4em
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Estudiamos experimentalmente la versión de decisión del problema de empaquetado en recipientes (\emph{Bin Packing}), que es NP-completo: dados $n$ objetos de tamaño entero, una capacidad $C$ y un entero $k$, decidir si caben en $k$ recipientes. Implementamos cinco estrategias (búsqueda exhaustiva, backtracking con poda, programación dinámica sobre subconjuntos en sus dos versiones, memorización y tabulación, y la heurística voraz First Fit Decreasing) en Python y en C, y medimos su tiempo de ejecución en milisegundos sobre las mismas instancias, entre $n=8$ y $n=16$ en Python y hasta $n=28$ en C, con 20 instancias por tamaño. Además medimos operaciones básicas, nodos visitados y memoria, y contrastamos el conteo teórico de operaciones con los tiempos observados.
+
+La búsqueda exhaustiva es inviable desde $n\approx10$. El backtracking fue la estrategia exacta más rápida en nuestras instancias, pero su tiempo en respuestas negativas crece de forma exponencial y cambia mucho de una instancia a otra. La programación dinámica tarda $\Theta(n\,2^n)$ en todos los casos, con una constante casi fija de 642 a 826\,ns por operación en Python, a cambio de memoria exponencial. El voraz es el más rápido pero no es exacto: acierta todas las instancias de respuesta positiva hasta $n=15$ y llega a acertar solo el 30\,\% en el peor tamaño medido. Las mismas estrategias son entre 26 y 110 veces más rápidas en C que en Python, sin cambiar la forma de crecimiento.
+\end{abstract}
+
+\section{Introducción}
+
+\textbf{El problema.} En el \emph{Bin Packing} (versión de decisión) se tienen $n$ objetos con tamaños enteros $s_1,\dots,s_n$ (con $s_i\le C$), una capacidad $C$ por recipiente y un entero $k$. La pregunta es si existe una asignación de los objetos a $k$ recipientes o menos, tal que la suma de los tamaños en cada recipiente no supere $C$. El problema es NP-completo (de hecho, fuertemente NP-completo) \cite{garey}, por lo que no se conoce un algoritmo polinomial que lo resuelva siempre; esto lo hace adecuado para comparar estrategias de diseño de algoritmos.
+
+\textbf{Algoritmos seleccionados y complejidad del peor caso.} Comparamos cinco estrategias; las derivaciones están en la Sección~\ref{sec:algoritmos}.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Estrategia & Tiempo (peor caso) & Espacio & Exacta \\
+\midrule
+Exhaustiva & $\Theta(k^n(n+k))$ & $O(n+k)$ & Sí \\
+Backtracking con poda & $O(k^n)$ (por un factor polinomial) & $O(n+k)$ & Sí \\
+Memorización (DP) & $\Theta(n\,2^n)$ & $\Theta(2^n)$ & Sí \\
+Tabulación (DP) & $\Theta(n\,2^n)$ & $\Theta(2^n)$ & Sí \\
+Voraz (FFD) & $\Theta(n^2)$ & $O(n)$ & No \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+No incluimos divide y vencerás: partir los objetos por la mitad no deja subproblemas independientes, porque los recipientes de una mitad pueden completarse con objetos de la otra, y combinar las soluciones parciales exigiría volver a buscar. Con las cinco anteriores cumplimos el mínimo de cuatro estrategias.
+
+\textbf{Estructura del informe.} La Sección~\ref{sec:diseno} describe el diseño experimental (algoritmos con su pseudocódigo y análisis de complejidad, métricas, instancias, entorno y procedimiento). La Sección~\ref{sec:resultados} presenta los resultados, la Sección~\ref{sec:discusion} los analiza y discute sus limitaciones, y la Sección~\ref{sec:conclusiones} resume las conclusiones, incluido el uso de IA. Al final están las referencias y los anexos.
+
+\section{Diseño experimental}\label{sec:diseno}
+
+\subsection{Algoritmos evaluados}\label{sec:algoritmos}
+
+
+\subsubsection{Cómo se obtiene la eficiencia}
+
+Para cada algoritmo seguimos los mismos cuatro pasos:
+\begin{enumerate}
+  \item \textbf{Operación básica.} Elegimos la operación que más veces se repite y que domina el tiempo total.
+  \item \textbf{Conteo.} Contamos cuántas veces se ejecuta, en función del tamaño $n$ (y de $k$ cuando interviene). Esa cuenta es $f(n)$.
+  \item \textbf{Clase de eficiencia.} El orden de crecimiento de $f(n)$ ($\Theta$, $O$) da la clase de eficiencia, separando mejor caso, peor caso y espacio.
+  \item \textbf{Verificación con las mediciones.} Si de verdad $T(n)\approx c\cdot f(n)$, entonces el cociente $T(n)/f(n)$ debe ser casi el mismo para todos los $n$: es el costo $c$ de una operación básica. Si ese cociente creciera con $n$, el conteo se habría quedado corto.
+\end{enumerate}
+
+\subsubsection{Exhaustiva}
+
+\begin{algorithm}[H]
+\caption{Exhaustiva$(s_1..s_n,\,C,\,k)$}
+\begin{algorithmic}[1]
+\If{existe $i$ con $s_i>C$}\State \Return falso\EndIf
+\If{$n=0$}\State \Return verdadero\EndIf
+\If{$k\le 0$}\State \Return falso\EndIf
+\For{cada asignación $a\in\{1..k\}^n$}\Comment{$a_i$ = recipiente del objeto $i$}
+  \State $carga[1..k]\gets 0$
+  \For{$i\gets 1$ \textbf{hasta} $n$}\State $carga[a_i]\gets carga[a_i]+s_i$\EndFor
+  \If{$carga[b]\le C$ para todo $b$}\State \Return verdadero\EndIf
+\EndFor
+\State \Return falso
+\end{algorithmic}
+\end{algorithm}
+
+
+\begin{enumerate}
+  \item \emph{Operación básica:} procesar una asignación, es decir, el cuerpo del ciclo \texttt{for asignacion in product(range(k), repeat=n)}.
+  \item \emph{Cuántas asignaciones:} cada uno de los $n$ objetos elige uno de $k$ recipientes, así que hay $k\cdot k\cdots k=k^n$.
+  \item \emph{Costo de una asignación:} crear \texttt{carga} (tamaño $k$), acumular los $n$ tamaños y revisar los $k$ recipientes: $n+2k=\Theta(n+k)$.
+  \item \emph{Total, respuesta no (peor caso):} se recorren las $k^n$ asignaciones, $T(n)=\Theta\bigl(k^n(n+k)\bigr)$. En el mejor caso la primera asignación (todo en el recipiente 0) ya es válida y el costo es $\Theta(n+k)$; con respuesta sí en general se corta en algún punto intermedio del recorrido.
+  \item \emph{Espacio:} \texttt{product} es un iterador (no guarda las $k^n$ asignaciones) y \texttt{carga} tiene $k$ posiciones: $O(n+k)$.
+\end{enumerate}
+\textbf{Clase de eficiencia: exponencial.} Además, en nuestras instancias $k=\mathrm{OPT}-1$ también crece con $n$ (en promedio 3 para $n=8$ y 6 para $n=16$), así que el crecimiento observado, 13.9 veces por objeto entre $n=8$ y $n=10$, mezcla el efecto de $n$ y el de $k$.
+
+\subsubsection{Backtracking con poda}
+
+\begin{algorithm}[H]
+\caption{Backtracking$(s_1..s_n,\,C,\,k)$}
+\begin{algorithmic}[1]
+\If{existe $s_i>C$ \textbf{o} $k\le0$ \textbf{o} $\sum s_i>kC$}\State \Return falso\EndIf\Comment{poda por suma total}
+\If{$n=0$}\State \Return verdadero\EndIf
+\State ordenar $s$ de mayor a menor;\quad $libre[1..k]\gets C$
+\Function{Colocar}{$i$}
+  \If{$i>n$}\State \Return verdadero\EndIf
+  \State $probados\gets\varnothing$
+  \For{$b\gets 1$ \textbf{hasta} $k$}
+    \If{$s_i\le libre[b]$ \textbf{y} $libre[b]\notin probados$}\Comment{poda por capacidad y por simetría}
+      \State $probados\gets probados\cup\{libre[b]\}$;\quad $libre[b]\gets libre[b]-s_i$
+      \If{\Call{Colocar}{$i+1$}}\State \Return verdadero\EndIf
+      \State $libre[b]\gets libre[b]+s_i$\Comment{retroceso}
+    \EndIf
+  \EndFor
+  \State \Return falso
+\EndFunction
+\State \Return \Call{Colocar}{1}
+\end{algorithmic}
+\end{algorithm}
+
+
+\begin{enumerate}
+  \item \emph{Operación básica:} una llamada a \texttt{colocar(i)}, que es un nodo del árbol de decisión.
+  \item \emph{Cuántos nodos:} el nivel $i$ tiene a lo sumo $k^i$ nodos (cada nodo tiene a lo sumo $k$ hijos). En total $\sum_{i=0}^{n}k^i=\dfrac{k^{n+1}-1}{k-1}=O(k^n)$.
+  \item \emph{Costo por nodo:} recorre los $k$ recipientes y consulta la lista \texttt{probados}, de a lo sumo $k$ valores. Como $k\le n$, es un factor polinomial.
+  \item \emph{Peor caso:} $O(k^n)$ nodos por un factor polinomial: sigue siendo \textbf{exponencial}. \emph{Mejor caso:} una sola rama sin retrocesos, $n$ niveles de $O(k)$ cada uno, más el ordenamiento: $\Theta(nk+n\log n)$.
+  \item \emph{Por qué el peor caso casi no se alcanza:} la poda por capacidad no genera asignaciones inválidas, la de simetría reduce los $k$ hijos a un hijo por cada valor distinto de espacio libre, y la de suma total responde \emph{no} sin buscar. Pero cuánto poda depende de la instancia.
+  \item \emph{Caso promedio:} no existe una fórmula cerrada. Por eso lo medimos \textbf{contando los nodos} que visita el algoritmo en cada instancia y comprobando que el tiempo es proporcional a ese número.
+  \item \emph{Espacio:} profundidad de recursión $n+1$ más \texttt{libre} ($k$) y \texttt{orden} ($n$): $O(n+k)$.
+\end{enumerate}
+En las instancias medidas el número promedio de nodos pasa de 32 en $n=8$ a 7\,442 en $n=16$ (respuesta no), unas 1.98 veces por objeto adicional.
+
+\subsubsection{Memorización (DP descendente)}
+
+\noindent Cada solución parcial se codifica con un solo entero, $\textit{código}=r\,(C+1)+\ell$, donde $r$ es el número de recipientes usados y $\ell$ lo que lleva el último. Minimizar el entero equivale a minimizar primero $r$ y, a igualdad, $\ell$.
+
+\begin{algorithm}[H]
+\caption{Memorización$(s_1..s_n,\,C,\,k)$}
+\begin{algorithmic}[1]
+\Function{Agregar}{$\textit{código},\,s$}
+  \State $\ell\gets \textit{código}\bmod (C+1)$;\quad $r\gets\lfloor \textit{código}/(C+1)\rfloor$
+  \If{$\ell+s\le C$}\State \Return $\textit{código}+s$\EndIf\Comment{cabe en el último recipiente}
+  \State \Return $(r+1)(C+1)+s$\Comment{se abre un recipiente nuevo}
+\EndFunction
+\State $memo[\varnothing]\gets C+1$\Comment{1 recipiente, 0 lleno}
+\Function{Mejor}{$S$}
+  \If{$S\in memo$}\State \Return $memo[S]$\EndIf
+  \State $res\gets\infty$
+  \For{cada $i\in S$}\State $res\gets\min\bigl(res,\ \textsf{Agregar}(\textsf{Mejor}(S\setminus\{i\}),\,s_i)\bigr)$\EndFor
+  \State $memo[S]\gets res$;\quad \Return $res$
+\EndFunction
+\State \Return $\lfloor \textsf{Mejor}(\{1..n\})/(C+1)\rfloor\le k$
+\end{algorithmic}
+\end{algorithm}
+
+
+\begin{enumerate}
+  \item \emph{Operación básica:} evaluar un candidato \texttt{agregar(mejor(S - \{i\}), s[i])}.
+  \item \emph{Estados:} los $2^n$ subconjuntos (todos son alcanzables quitando elementos desde el conjunto completo). Gracias al diccionario, \textbf{cada estado se calcula una sola vez}.
+  \item \emph{Candidatos por estado:} un estado $S$ prueba cada elemento $i\in S$, es decir, $|S|$ candidatos. Cada elemento pertenece a la mitad de los subconjuntos, así que $\sum_S|S|=n\,2^{n-1}$. El ciclo \texttt{for i in range(n)} además mira los $n$ bits de cada máscara: $n\,2^n$ comprobaciones.
+  \item \emph{Costo de cada candidato:} \texttt{agregar} es aritmética ($O(1)$) y el diccionario consulta e inserta en $O(1)$ en promedio.
+  \item \emph{Total:} $T(n)=\Theta(n\,2^n)$ en \textbf{todos} los casos (mejor = peor = promedio). Como el cálculo no usa $k$ hasta el final, tampoco depende de que la respuesta sea sí o no.
+  \item \emph{Espacio:} un diccionario con $2^n$ entradas y pila de recursión de profundidad $n$: $\Theta(2^n)$.
+\end{enumerate}
+
+\subsubsection{Tabulación (DP ascendente)}
+
+\begin{algorithm}[H]
+\caption{Tabulación$(s_1..s_n,\,C,\,k)$}
+\begin{algorithmic}[1]
+\State $dp[\varnothing]\gets C+1$
+\For{$S\gets 1$ \textbf{hasta} $2^n-1$}\Comment{subconjuntos como máscaras de bits, de menor a mayor}
+  \State $dp[S]\gets \min_{i\in S}\ \textsf{Agregar}(dp[S\setminus\{i\}],\,s_i)$
+\EndFor
+\State \Return $\lfloor dp[\{1..n\}]/(C+1)\rfloor\le k$
+\end{algorithmic}
+\end{algorithm}
+
+
+El conteo es el mismo: el ciclo externo recorre las $2^n-1$ máscaras no vacías, el interno revisa $n$ bits y evalúa $|S|$ candidatos, con $\sum_S|S|=n\,2^{n-1}$ llamadas a \texttt{agregar}. Resulta $T(n)=\Theta(n\,2^n)$ y espacio $\Theta(2^n)$ (una lista). La diferencia con la memorización es solo la \emph{constante}: no hay recursión, no hay diccionario y se accede por índice. En nuestras mediciones la memorización tardó en promedio 1.28 veces lo que la tabulación en Python.
+
+\emph{Crecimiento esperado.} Al pasar de $n$ a $n+1$: $\dfrac{T(n+1)}{T(n)}=\dfrac{(n+1)2^{n+1}}{n\,2^n}=2\,\dfrac{n+1}{n}$. Entre $n=8$ y $n=16$ la media geométrica de ese cociente es $(2^{8}\cdot 16/8)^{1/8}\approx 2{,}18$, y medimos 2.20.
+
+\subsubsection{Voraz (First Fit Decreasing)}
+
+\begin{algorithm}[H]
+\caption{FFD$(s_1..s_n,\,C,\,k)$}
+\begin{algorithmic}[1]
+\If{existe $s_i>C$}\State \Return falso\EndIf
+\State ordenar $s$ de mayor a menor;\quad $libre\gets$ lista vacía
+\For{cada $s$ en el orden}
+  \If{existe un primer $b$ con $libre[b]\ge s$}\State $libre[b]\gets libre[b]-s$
+  \Else\State agregar $C-s$ a $libre$\Comment{se abre un recipiente}
+  \EndIf
+\EndFor
+\State \Return $|libre|\le k$
+\end{algorithmic}
+\end{algorithm}
+
+
+\begin{enumerate}
+  \item \emph{Operación básica:} la comparación \texttt{libre[b] >= s}.
+  \item \emph{Conteo:} cada uno de los $n$ objetos recorre todos los $m$ recipientes abiertos (el código no tiene \texttt{break}), así que hay $\sum_i m_i\le n\cdot m$ comparaciones. En nuestras instancias $m\approx n/3$.
+  \item \emph{Ordenar:} \texttt{sorted} cuesta $\Theta(n\log n)$.
+  \item \emph{Mejor caso:} todo cabe en un recipiente ($m=1$): $\Theta(n)$ comparaciones. \emph{Peor caso:} cada objeto abre su propio recipiente, $m_i=i-1$, y $\sum_{i=1}^{n}(i-1)=\dfrac{n(n-1)}{2}=\Theta(n^2)$.
+  \item \emph{Clase de eficiencia:} $\Theta(n\,m)\subseteq O(n^2)$, \textbf{polinomial}. Espacio $O(n)$.
+\end{enumerate}
+\emph{Crecimiento esperado.} Duplicar $n$ debería cuadruplicar el tiempo. Entre $n=8$ y $n=16$ el número de comparaciones se multiplicó por 4.0 y el tiempo por 2.2.
+
+\subsubsection{Resumen de complejidades}
+
+\begin{center}
+\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Algoritmo & Peor caso & Mejor caso & Espacio & Clase \\
+\midrule
+Exhaustiva & $\Theta(k^n(n+k))$ & $\Theta(n+k)$ & $O(n+k)$ & exponencial \\
+Backtracking & $O(k^n)$ (por factor polinomial) & $\Theta(nk+n\log n)$ & $O(n+k)$ & exponencial en el peor caso \\
+Memorización & $\Theta(n\,2^n)$ & $\Theta(n\,2^n)$ & $\Theta(2^n)$ & exponencial \\
+Tabulación & $\Theta(n\,2^n)$ & $\Theta(n\,2^n)$ & $\Theta(2^n)$ & exponencial \\
+Voraz (FFD) & $\Theta(n^2)$ & $\Theta(n\log n)$ & $O(n)$ & polinomial \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+
+\subsection{Métricas de evaluación}
+
+\begin{itemize}
+  \item \textbf{Tiempo real de ejecución, en milisegundos.} Es la métrica principal. En Python usamos la clase \texttt{Timer} del último taller como \emph{context manager} (\texttt{with Timer(logger=None) as t:}), basada en \texttt{time.perf\_counter()}, y leemos \texttt{t.last}$\times1000$. En C medimos dentro del programa con \texttt{clock\_gettime(CLOCK\_MONOTONIC)} (en Windows, \texttt{QueryPerformanceCounter}), de modo que no cuenta el arranque del proceso ni la lectura del archivo. Cada pareja (instancia, estrategia) se mide una vez, pasando una copia de la entrada. Por cada $(n,\text{estrategia},\text{tipo})$ resumimos las $K=20$ mediciones con promedio, mediana, mínimo y máximo.
+  \item \textbf{Número de operaciones básicas.} Contamos la operación básica de cada algoritmo (asignaciones revisadas, nodos del árbol de backtracking, llamadas a \texttt{agregar}, comparaciones del voraz). Dividir el tiempo entre este conteo da el costo por operación y permite contrastar teoría y medición.
+  \item \textbf{Memoria usada.} Pico de memoria de Python con \texttt{tracemalloc}, medido en una corrida aparte porque \texttt{tracemalloc} enlentece el código. En C no medimos la memoria; el tamaño de la tabla de la DP se conoce por construcción ($2^n$ enteros).
+  \item \textbf{Exactitud.} Para el voraz, el porcentaje de instancias de respuesta sí que resuelve. Las cuatro estrategias exactas deben coincidir siempre.
+  \item \textbf{Razón Python/C.} Cociente entre el tiempo en Python y en C sobre la misma instancia.
+\end{itemize}
+Las variables independientes son el tamaño $n$, el tipo de instancia (respuesta sí o no), la estrategia y el lenguaje.
+
+\subsection{Generación y selección de instancias}
+
+\begin{itemize}
+  \item \textbf{Capacidad:} $C=30$. \textbf{Tamaños de objeto:} enteros uniformes en $[9,13]$, de modo que cada recipiente contiene 2 o 3 objetos.
+  \item \textbf{Generación:} con \texttt{random.seed(2026)} se generan 400 candidatas por cada $n\in\{8,\dots,16\}\cup\{18,20,22,24,26,28\}$ y se escriben en un archivo \texttt{instancias.txt} que leen tanto Python como C, de modo que ambos resuelven exactamente las mismas instancias.
+  \item \textbf{Óptimo:} para cada candidata calculamos OPT (menor número de recipientes) fuera del cronómetro: con la DP para $n\le22$ y con backtracking (empezando en $\lceil\sum s_i/C\rceil$) para $n>22$.
+  \item \textbf{Dos tipos de instancia:} \emph{sí} con $k=\mathrm{OPT}$ y \emph{no} con $k=\mathrm{OPT}-1$, es decir, justo en la frontera, donde el problema es más difícil.
+  \item \textbf{Filtro de no triviales:} descartamos las candidatas con $\sum s_i>(\mathrm{OPT}-1)\,C$, porque su respuesta no se refuta solo sumando. Para cada $n$ conservamos las primeras $K=20$ que pasan el filtro.
+  \item \textbf{Rangos de tamaño:} Python $n=8,\dots,16$ (la exhaustiva solo hasta $n=10$, por inviable después). C: los mismos más $n=18,20,22,24,26,28$ (la DP solo hasta $n=22$ por memoria y tiempo; backtracking y voraz hasta 28).
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rcrrrr@{}}
+\toprule
+$n$ & $K$ & OPT promedio & $\sum s_i$ promedio & $\lceil\sum s_i/C\rceil$ promedio & objetos por recipiente \\
+\midrule
+8 & 20 & 4.00 & 88.3 & 3.00 & 2.00 \\
+9 & 20 & 4.95 & 103.8 & 3.95 & 1.82 \\
+10 & 20 & 5.00 & 112.9 & 4.00 & 2.00 \\
+11 & 20 & 5.20 & 120.6 & 4.20 & 2.12 \\
+12 & 20 & 6.00 & 136.0 & 5.00 & 2.00 \\
+13 & 20 & 6.05 & 145.9 & 5.05 & 2.15 \\
+14 & 20 & 6.30 & 152.2 & 5.30 & 2.22 \\
+15 & 20 & 7.05 & 168.3 & 6.05 & 2.13 \\
+16 & 20 & 7.05 & 175.0 & 6.05 & 2.27 \\
+18 & 20 & 8.15 & 201.4 & 7.00 & 2.21 \\
+20 & 20 & 9.00 & 223.9 & 7.95 & 2.22 \\
+22 & 20 & 9.65 & 242.1 & 8.60 & 2.28 \\
+24 & 20 & 10.40 & 267.4 & 9.25 & 2.31 \\
+26 & 20 & 11.20 & 290.2 & 10.05 & 2.32 \\
+28 & 20 & 12.15 & 310.9 & 10.90 & 2.30 \\
+\bottomrule
+\end{tabular}
+\caption{Características de las instancias usadas (promedios sobre las $K=20$ de cada tamaño). Objetos por recipiente = $n/\mathrm{OPT}$.}
+\end{table}
+
+\subsection{Entorno experimental}
+
+El experimento se ejecutó completo en tres equipos, con el mismo notebook, el mismo \texttt{instancias.txt} y la misma semilla: dos laptops personales con Windows (Laptop~1 y Laptop~2, de dos integrantes del grupo) y una máquina virtual en la nube (Nube). El análisis de las secciones siguientes usa los datos del Laptop~1; el Laptop~2 y la nube se usan en la Sección~\ref{sec:equipos} para comparar, cada uno por separado contra el Laptop~1 y entre sí.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lp{3.9cm}p{3.9cm}p{3.9cm}@{}}
+\toprule
+ & \textbf{Laptop 1} & \textbf{Laptop 2} & \textbf{Nube} \\
+\midrule
+CPU & Intel Core i5-7200U @ 2,50\,GHz & AMD Ryzen 5 3500U & Intel Xeon @ 2,30\,GHz (máquina virtual) \\
+Núcleos lógicos & 4 (2 físicos) & 8 (4 físicos) & 2 \\
+RAM & 7,9\,GB & 13,9\,GB & 7,8\,GB \\
+Sistema operativo & Windows-10-10.0.22621-SP0 & Windows-11-10.0.26300-SP0 & Linux 6.18.44 \\
+Python & 3.11.9 & 3.13.17 & 3.13.18 \\
+Biblioteca gráfica / pruebas & matplotlib 3.11.2, pytest 9.2.0 & matplotlib 3.11.2, pytest 9.2.0 & matplotlib 3.11.2, pytest 9.1.1 \\
+Compilador de C & gcc 15.2.0 (MSYS2) & gcc 16.2.0 (MSYS2) & gcc 13.3.0 (Ubuntu) \\
+Opciones de compilación & \texttt{gcc -O2 -Wall} & \texttt{gcc -O2 -Wall} & \texttt{gcc -O2 -Wall} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+La nube es una máquina virtual compartida, así que sus tiempos pueden tener más ruido. Los datos de cada equipo se guardan con su propio nombre (\texttt{*\_samuel\_laptop.*} para el Laptop~1, \texttt{*\_jacob\_laptop.*} para el Laptop~2 y \texttt{*\_nube.*} para la nube). Los tres equipos difieren en procesador, memoria, versión de Python y versión de gcc, lo que limita lo que se puede concluir al compararlos (Sección~\ref{sec:equipos}). Windows 11 puede aparecer como «Windows-10» en \texttt{platform.platform()}; en el Laptop~1 el número de compilación 22621 corresponde a Windows 11.
+
+\textbf{Reproducibilidad.} (i) La semilla es fija (2026) y las instancias se guardan en \texttt{instancias.txt}; el notebook imprime la huella MD5 del archivo (cd016f4a21a040a8d151b84a0127af3e), de modo que dos ejecuciones pueden verificar que usaron las mismas instancias. (ii) Python y C leen el mismo archivo. (iii) Todas las mediciones usan la misma copia de la entrada y el mismo procedimiento. (iv) Antes de medir se ejecutan 239 pruebas automáticas (Sección~\ref{sec:procedimiento}). (v) El notebook guarda las versiones de Python, del compilador y del hardware junto con los resultados.
+
+\textbf{Huella de las instancias.} En Windows el archivo \texttt{instancias.txt} puede guardarse con fines de línea \texttt{CRLF}: el MD5 del archivo en bruto fue 859922871a86722669b2b10513ffa170 en el Laptop~1, distinto del que registraron el Laptop~2 y la nube (cd016f4a21a040a8d151b84a0127af3e). Comprobamos que el contenido es el mismo: al sustituir \texttt{CRLF} por \texttt{LF} el MD5 del Laptop~1 coincide (cd016f4a21a040a8d151b84a0127af3e), y las 1560 filas de Python y las 2280 de C tienen en los tres equipos los mismos $n$, $k$ y respuestas. El notebook final normaliza los fines de línea antes de calcular la huella.
+
+\subsection{Procedimiento de experimentación}\label{sec:procedimiento}
+
+\textbf{Estructura de archivos.}
+\begin{lstlisting}
+proyecto/
+  proyecto_bin_packing.ipynb   notebook: estrategias, pruebas, experimento, figuras
+  bin_packing.c                las cinco estrategias en C (el notebook lo escribe y compila)
+  instancias.txt               instancias (lo genera el notebook, semilla 2026)
+  codigo/algoritmos.py         Timer y las cinco estrategias de Python
+  codigo/test_algoritmos.py    pruebas unitarias (pytest)
+  resultados_python_<equipo>.csv   una fila por (instancia, tipo, estrategia)
+  resultados_c_<equipo>.csv        igual, para C
+  resumen_<equipo>.json            estadisticas, entorno y huella de las instancias
+  figuras/                     las figuras del informe (PNG)
+\end{lstlisting}
+
+\textbf{Pasos para repetir el experimento (Windows).}
+\begin{enumerate}
+  \item Instalar Python 3.11 o superior desde python.org (marcar \emph{Add Python to PATH}).
+  \item Instalar un compilador de C: MSYS2 (msys2.org), luego en su terminal \texttt{pacman -S mingw-w64-ucrt-x86\_64-gcc} y agregar \texttt{C:\textbackslash msys64\textbackslash ucrt64\textbackslash bin} al PATH. Comprobar con \texttt{gcc --version}. (En Linux o macOS basta \texttt{gcc}; en Google Colab ya viene instalado.)
+  \item En una terminal: \texttt{pip install jupyter matplotlib pytest ipytest}.
+  \item Copiar el notebook a una carpeta vacía y abrirlo con \texttt{jupyter notebook}.
+  \item En la celda de generación de instancias cambiar \texttt{EQUIPO = "equipo1"} por un nombre propio (sin espacios) para que los archivos de salida lleven ese nombre.
+  \item Cerrar otros programas, conectar el computador a la corriente y usar el modo de alto rendimiento; luego ejecutar \emph{Kernel $\rightarrow$ Restart \& Run All}. Toma de 4 a 10 minutos.
+  \item Verificar que las pruebas (celdas \texttt{\%\%ipytest}) terminen con todo aprobado, y que la huella de \texttt{instancias.txt} coincida con la de este informe.
+  \item Las pruebas unitarias también se pueden ejecutar solas: \texttt{cd codigo} y \texttt{python -m pytest -q}.
+\end{enumerate}
+
+\textbf{Pruebas.} Las 239 pruebas incluyen: casos diseñados (borde, ejemplos y un contraejemplo del voraz), comparación de las estrategias exactas contra una fuerza bruta de referencia, propiedades (la respuesta es monótona en $k$, no cambia al reordenar los objetos ni al escalar tamaños y capacidad, $\lceil\sum s_i/C\rceil\le\mathrm{OPT}\le\mathrm{FFD}\le\tfrac{11}{9}\mathrm{OPT}+\tfrac{6}{9}$, y la entrada no se modifica) y verificaciones cruzadas Python$\leftrightarrow$C (mismas instancias, mismos $k$, mismas respuestas).
+
+\section{Resultados}\label{sec:resultados}
+
+Presentamos resúmenes por tamaño $n$ y tipo de instancia (promedio de $K=20$ instancias); las mediciones individuales están en los archivos CSV del anexo. Las columnas de mínimo, máximo y mediana están en el Apéndice~\ref{ap:stats}.
+
+\subsection{Tiempos en Python}
+
+\fig{fig1_python.png}{0.98}{Python: tiempo promedio (ms, escala logarítmica) de las cinco estrategias para respuesta sí (izquierda) y no (derecha).}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l*{5}{r}@{}}
+\toprule
+Estrategia & \multicolumn{5}{c}{$n$} \\
+\cmidrule(l){2-6}
+ & 8 & 10 & 12 & 14 & 16 \\
+\midrule
+Exhaustiva & 12.62 & 2\,449 & -- & -- & -- \\
+Backtracking & 0.0454 & 0.1815 & 0.8772 & 2.273 & 8.705 \\
+Memorización & 0.9515 & 4.639 & 23.28 & 107.0 & 524.6 \\
+Tabulación & 0.7538 & 3.811 & 15.78 & 82.39 & 412.3 \\
+Voraz (FFD) & 0.00940 & 0.0136 & 0.0158 & 0.0187 & 0.0210 \\
+\bottomrule
+\end{tabular}
+\caption{Python, respuesta \textbf{no}: tiempo promedio en ms ($K=20$). Un guion indica que no se ejecutó.}
+\end{table}
+
+\subsection{Tiempos en C}
+
+\fig{fig2_c.png}{0.98}{C: tiempo promedio (ms, escala logarítmica). Con C se llega a $n=28$ en backtracking y voraz.}
+
+\begin{table}[H]
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l*{11}{r}@{}}
+\toprule
+Estrategia & \multicolumn{11}{c}{$n$} \\
+\cmidrule(l){2-12}
+ & 8 & 10 & 12 & 14 & 16 & 18 & 20 & 22 & 24 & 26 & 28 \\
+\midrule
+Exhaustiva & 0.1246 & 22.25 & -- & -- & -- & -- & -- & -- & -- & -- & -- \\
+Backtracking & 0.00088 & 0.00297 & 0.0218 & 0.0326 & 0.1334 & 0.6528 & 2.372 & 15.96 & 45.08 & 191.3 & 2\,460 \\
+Memorización & 0.0194 & 0.0976 & 0.5011 & 2.085 & 8.781 & 55.18 & 289.0 & 1\,436 & -- & -- & -- \\
+Tabulación & 0.0178 & 0.1029 & 0.5035 & 2.560 & 9.018 & 40.91 & 148.7 & 624.1 & -- & -- & -- \\
+Voraz (FFD) & 0.00024 & 0.00043 & 0.00059 & 0.00061 & 0.00074 & 0.00088 & 0.00100 & 0.00108 & 0.00110 & 0.00124 & 0.00146 \\
+\bottomrule
+\end{tabular}}
+\caption{C, respuesta \textbf{no}: tiempo promedio en ms ($K=20$).}
+\end{table}
+
+\subsection{Python contra C}
+
+\fig{fig3_python_vs_c.png}{0.98}{Cada panel compara Python (línea continua) con C (discontinua) para una estrategia; el último panel muestra cuántas veces más rápido es C en las instancias comunes.}
+
+En las instancias comunes C resulta entre 26 y 110 veces más rápido que Python (mediana 47\texttimes). Por estrategia, la mediana de la razón Python/C es: exhaustiva 107\texttimes, backtracking 61\texttimes, memorización 50\texttimes, tabulación 37\texttimes, voraz 31\texttimes. Las curvas son aproximadamente paralelas en escala logarítmica: cambiar de lenguaje cambia la \emph{constante}, no la forma del crecimiento.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\multicolumn{4}{c}{$n=10$, respuesta no} \\
+Estrategia & Python (ms) & C (ms) & Python/C \\
+\midrule
+Exhaustiva & 2\,449 & 22.25 & 110.1\texttimes \\
+Backtracking & 0.1815 & 0.00297 & 61.1\texttimes \\
+Memorización & 4.639 & 0.0976 & 47.5\texttimes \\
+Tabulación & 3.811 & 0.1029 & 37.0\texttimes \\
+Voraz (FFD) & 0.0136 & 0.00043 & 31.9\texttimes \\
+\bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\multicolumn{4}{c}{$n=16$, respuesta no} \\
+Estrategia & Python (ms) & C (ms) & Python/C \\
+\midrule
+Exhaustiva & -- & -- & -- \\
+Backtracking & 8.705 & 0.1334 & 65.2\texttimes \\
+Memorización & 524.6 & 8.781 & 59.7\texttimes \\
+Tabulación & 412.3 & 9.018 & 45.7\texttimes \\
+Voraz (FFD) & 0.0210 & 0.00074 & 28.3\texttimes \\
+\bottomrule
+\end{tabular}
+\caption{Python contra C en dos tamaños. En $n=16$ la exhaustiva no se ejecutó.}
+\end{table}
+
+\subsection{Comparación entre equipos}\label{sec:equipos}
+
+La Figura~\ref{fig:equipos} muestra el tiempo promedio con respuesta no en los tres equipos, con las mismas instancias. Las curvas de los tres tienen la misma forma; lo que cambia es la altura.
+
+\fig{fig7_equipos.png}{0.98}{Tiempo promedio con respuesta no en el Laptop~1 (línea continua), el Laptop~2 (discontinua) y la nube (punteada), en escala logarítmica.\label{fig:equipos}}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Python} & \multicolumn{2}{c}{C} \\
+\cmidrule(r){2-3}\cmidrule(l){4-5}
+Estrategia & Laptop 2 & Nube & Laptop 2 & Nube \\
+\midrule
+Exhaustiva & 0.73 & 0.21 & 1.32 & 0.86 \\
+Backtracking & 1.18 & 0.36 & 1.00 & 0.59 \\
+Memorización & 0.93 & 0.31 & 0.66 & 0.50 \\
+Tabulación & 0.96 & 0.29 & 0.48 & 0.50 \\
+Voraz (FFD) & 0.96 & 0.48 & 0.89 & 0.78 \\
+\bottomrule
+\end{tabular}
+\label{tab:equipos}\caption{Mediana, sobre todas las instancias medidas en ambos equipos, del cociente tiempo en el equipo indicado / tiempo en el Laptop~1. Un valor menor que 1 significa que ese equipo fue más rápido que el Laptop~1. El cociente entre dos columnas da la comparación entre esos dos equipos.}
+\end{table}
+
+\textbf{Laptop~2 contra Laptop~1.} En Python los cocientes medianos están entre 0,7 y 1,2 según la estrategia (cerca de 0,9 en las dos versiones de la DP): para efectos prácticos los dos laptops rinden casi igual. En C la diferencia es mayor. La DP es entre 1,5 y 2,1 veces más rápida en el Laptop~2 (cocientes 0,66 y 0,48), la exhaustiva es 1,32 veces \emph{más lenta} y el backtracking queda igual (1,00). Con la tabulación el cociente casi no depende del tamaño ($0{,}41$ en $n=10$, $0{,}51$ en $n=16$ y $0{,}52$ en $n=22$), es decir, se comporta como una constante.
+
+\textbf{Nube contra los laptops.} En Python la nube es claramente más rápida: sus cocientes contra el Laptop~1 están entre 0,21 y 0,48 (0,30 en la DP, es decir, unas 3,3 veces más rápida) y contra el Laptop~2 el de la DP es 0,32. En C la ventaja es menor: la DP de la nube tarda 0,50 veces lo del Laptop~1 y el backtracking 0,59, con valores entre 0,50 y 0,86 según la estrategia. Frente al Laptop~2, que ya era más rápido que el Laptop~1 en la DP en C, la nube es más rápida en la exhaustiva y el backtracking (cocientes 0,66 y 0,60) y casi igual en la DP (0,83 en la memorización y 1,06 en la tabulación).
+
+No podemos atribuir esas diferencias a una causa concreta, porque los equipos difieren a la vez en el procesador (Intel Core i5-7200U @ 2,50\,GHz en el Laptop~1, AMD Ryzen 5 3500U en el Laptop~2 y Intel Xeon @ 2,30\,GHz (máquina virtual) en la nube), la memoria (7,9, 13,9 y 7,8\,GB), la versión de gcc (gcc 15.2.0 (MSYS2), gcc 16.2.0 (MSYS2) y gcc 13.3.0 (Ubuntu)) y la versión de Python (3.11.9, 3.13.17 y 3.13.18). Un dato sí descarta una explicación simple: el Laptop~2 y la nube usan Python 3.13 y, sin embargo, el Laptop~2 rinde en Python como el Laptop~1 (3.11) mientras que la nube es unas 3,3 veces más rápida; la versión de Python por sí sola no parece explicar la diferencia (sin descartar que influya). Una explicación plausible, que no comprobamos, es que los dos laptops tienen procesadores móviles de bajo consumo que pueden bajar su frecuencia bajo carga sostenida, mientras que la nube es un servidor; no medimos las frecuencias. Otra, igualmente sin comprobar, es que la DP en C depende del acceso a una tabla de $2^n$ enteros y, por tanto, de la jerarquía de memoria y de las optimizaciones del compilador. En el voraz de C los tiempos son de $10^{-3}$\,ms o menos, y la resolución del temporizador de Windows (pasos de 0,0001\,ms en nuestros datos) y el ruido del sistema pesan tanto como la medición; esos cocientes no deben interpretarse.
+
+Lo importante para las conclusiones es lo que \emph{no} cambió: las respuestas y los $k$ son idénticos en los tres equipos, el porcentaje de aciertos del voraz es el mismo en todos los tamaños, y el costo por operación sigue siendo casi constante en cada equipo (tabulación en Python: 642--826\,ns en el Laptop~1, 649--859\,ns en el Laptop~2 y 187--221\,ns en la nube). Es decir, el cambio de equipo modifica la constante y no la forma del crecimiento, y el ordenamiento entre estrategias se mantiene.
+
+\subsection{Teoría contra medición}
+
+\fig{fig6_teoria_vs_medicion.png}{0.98}{Python, respuesta no: tiempo medido (color) y curva teórica $c\cdot f(n)$ (discontinua), con $c$ la mediana de los ns por operación de cada estrategia.\label{fig:teoria}}
+
+
+
+Para cada instancia de respuesta no calculamos $f(n)$ con su propio $k$ (o contando los nodos y comparaciones reales) y dividimos el tiempo medido entre $f$. Si el modelo de conteo es correcto, el costo por operación debe mantenerse casi constante aunque $f(n)$ crezca millones de veces.
+
+\begin{table}[H]
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l*{9}{r}@{}}
+\toprule
+$f(n)$ promedio & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 & 16 \\
+\midrule
+Exhaustiva & $7.22\times10^{4}$ & $3.25\times10^{6}$ & $1.47\times10^{7}$ & -- & -- & -- & -- & -- & -- \\
+Backtracking & 32.1 & 129 & 133 & 263 & 662 & 676 & $2.12\times10^{3}$ & $4.52\times10^{3}$ & $7.44\times10^{3}$ \\
+Memorización & $1.02\times10^{3}$ & $2.30\times10^{3}$ & $5.12\times10^{3}$ & $1.13\times10^{4}$ & $2.46\times10^{4}$ & $5.32\times10^{4}$ & $1.15\times10^{5}$ & $2.46\times10^{5}$ & $5.24\times10^{5}$ \\
+Tabulación & $1.02\times10^{3}$ & $2.30\times10^{3}$ & $5.12\times10^{3}$ & $1.13\times10^{4}$ & $2.46\times10^{4}$ & $5.32\times10^{4}$ & $1.15\times10^{5}$ & $2.46\times10^{5}$ & $5.24\times10^{5}$ \\
+Voraz (FFD) & 15.6 & 19.9 & 24.4 & 28.7 & 35.5 & 41.1 & 46.5 & 55.0 & 61.6 \\
+\bottomrule
+\end{tabular}}
+\caption{Operaciones contadas $f(n)$ (promedio de las 20 instancias, respuesta no). Exhaustiva: $k^n(n+k)$; backtracking: nodos visitados; memorización y tabulación: $n\,2^{n-1}$; voraz: comparaciones.}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l*{9}{r}@{}}
+\toprule
+Nanosegundos por operación & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 & 16 \\
+\midrule
+Exhaustiva & 175 & 179 & 167 & -- & -- & -- & -- & -- & -- \\
+Backtracking & 1406 & 1227 & 1381 & 1125 & 1384 & 1203 & 1112 & 1215 & 1221 \\
+Memorización & 929 & 1010 & 906 & 862 & 947 & 979 & 933 & 1021 & 1001 \\
+Tabulación & 736 & 772 & 744 & 756 & 642 & 748 & 718 & 826 & 786 \\
+Voraz (FFD) & 606 & 523 & 555 & 552 & 446 & 441 & 403 & 394 & 340 \\
+\bottomrule
+\end{tabular}}
+\caption{Tiempo medido dividido entre $f(n)$, en ns por operación básica (Python, respuesta no).}
+\end{table}
+
+Lo que observamos: en la exhaustiva y en las dos versiones de la DP el costo por operación se mantiene en una banda estrecha (tabulación entre 642 y 826\,ns), aunque $f(n)$ crece de miles a millones; por tanto $k^n(n+k)$ y $n\,2^{n-1}$ describen bien el tiempo. En el voraz la banda es más ancha porque son tiempos de pocos microsegundos, donde el ruido del temporizador pesa más, pero el costo no crece con $n$. En el backtracking el costo por nodo oscila más (entre 1112 y 1406\,ns), porque el costo de cada nodo depende de cuántos recipientes se prueban; aun así el tiempo sigue al número de nodos. Lo que \emph{no} da una fórmula es cuántos nodos tendrá una instancia.
+
+
+\subsection{Memoria usada (Python)}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l*{5}{r}@{}}
+\toprule
+Pico de memoria (KB) & 8 & 10 & 12 & 14 & 16 \\
+\midrule
+Exhaustiva & 0.5 & 1.5 & -- & -- & -- \\
+Backtracking & 1.0 & 1.2 & 1.4 & 1.5 & 1.6 \\
+Memorización & 14.1 & 70.8 & 296.9 & 1\,201.0 & 5\,201.2 \\
+Tabulación & 2.2 & 8.3 & 32.5 & 128.3 & 512.8 \\
+Voraz (FFD) & 0.3 & 0.4 & 0.4 & 0.5 & 0.5 \\
+\bottomrule
+\end{tabular}
+\caption{Pico de memoria de Python medido con \texttt{tracemalloc}, respuesta no (promedio de 5 instancias por tamaño).}
+\end{table}
+
+La memorización y la tabulación crecen de forma exponencial (el pico en $n=16$ es de 513\,KB para la tabulación y de 5\,201\,KB para la memorización), mientras que el backtracking, la exhaustiva y el voraz usan unos pocos KB. Es el precio de la predecibilidad de la programación dinámica.
+
+\subsection{Backtracking: rápido, pero con un peor caso exponencial}
+
+\fig{fig4_backtracking_c.png}{0.85}{C: el backtracking con respuesta no (puntos grises: las 20 mediciones individuales) comparado con la respuesta sí y con la tabulación.\label{fig:bt}}
+
+En C el backtracking con respuesta \textbf{sí} es muy barato porque encuentra una solución pronto y se detiene. Con respuesta \textbf{no} debe agotar el espacio de búsqueda podado: pasa de 15.96\,ms en $n=22$ a 2\,460\,ms (promedio) en $n=28$, con un rango entre 271.7 y 18\,097\,ms según la instancia. El crecimiento medio es de unas 2.27 veces por cada objeto adicional entre $n=16$ y $n=28$, y cambia mucho de una instancia a otra.
+
+En cambio, la tabulación en $n=22$ tarda 624.1\,ms, es decir, el backtracking fue unas 39 veces más rápido en promedio en ese tamaño. \textbf{En este experimento no observamos el punto de cruce} entre backtracking y DP. Extrapolando el crecimiento medido de la tabulación (factor 2.11 por objeto en C) estimaríamos que en $n=28$ tardaría del orden de 55 segundos (y necesitaría una tabla de $2^{28}$ posiciones), pero es una extrapolación, no una medición. Lo que sí vemos es que el tiempo del backtracking depende mucho de la instancia, y el de la DP no.
+
+\subsection{Calidad del voraz}
+
+\fig{fig5_voraz.png}{0.85}{Porcentaje de instancias de respuesta sí en que FFD acierta (con $K=20$, cada barra es múltiplo de 5\,\%).}
+
+FFD acierta el 100\,\% de las instancias sí hasta $n=15$ y falla por primera vez en $n=16$. Para tamaños mayores la tasa baja: 55\,\% ($n=24$), 30\,\% ($n=26$), 65\,\% ($n=28$). Cuando la respuesta es no, FFD siempre dice no (nunca inventa una solución), así que su error es unilateral. Como cada barra se calcula con solo 20 instancias, la subida entre $n=26$ y $n=28$ es probablemente ruido de muestra y no una tendencia: no debe leerse como que el voraz «mejora».
+
+
+\section{Análisis y discusión}\label{sec:discusion}
+
+\subsection{Contraste con la complejidad teórica}
+
+Para las cuatro estrategias cuya cuenta de operaciones se puede calcular, el tiempo medido sigue a la curva teórica $c\cdot f(n)$ (Figura~\ref{fig:teoria}): el costo por operación se mantiene en una banda estrecha mientras $f(n)$ crece de miles a millones (por ejemplo, en la tabulación entre 642 y 826\,ns). Esto respalda los conteos del análisis: $k^n(n+k)$ para la exhaustiva, $n\,2^{n-1}$ para ambas versiones de la DP y $n\cdot m$ para el voraz. En el backtracking el tiempo es proporcional al número de nodos (entre 1112 y 1406\,ns por nodo, una banda más ancha porque el costo por nodo depende de cuántos recipientes se prueban), pero la teoría solo da la cota $O(k^n)$: cuántos nodos tendrá una instancia depende de cuánto poden la suma total, la capacidad y la simetría, y eso solo se conoce midiendo.
+
+Un caso donde el crecimiento observado \emph{no} coincide a simple vista con la teoría es la exhaustiva: unas 13.9 veces por objeto entre $n=8$ y $n=10$, mucho más de lo que sugiere $k^n$ con $k$ fijo. La razón es que, en nuestras instancias, $k=\mathrm{OPT}-1$ también crece con $n$ (3 en $n=8$ y 6 en $n=16$ en promedio); al normalizar por $k^n(n+k)$ instancia por instancia, el costo por operación es estable (167 a 179\,ns), es decir, el modelo sí explica el tiempo.
+
+Para la DP, el crecimiento por objeto adicional debería ser $2(n+1)/n$. Medimos 2.20 en Python y 2.11 en C, frente a un valor teórico promedio de unos 2.18 entre $n=8$ y $n=16$: es coherente, con una pequeña diferencia que atribuimos, sin haberlo comprobado, a efectos de memoria caché al crecer la tabla.
+
+\subsection{Diferencias de rendimiento entre algoritmos}
+
+\begin{itemize}
+  \item \textbf{Exhaustiva.} Explota en $n=10$ (2\,449\,ms en Python, 22.25\,ms en C) porque revisa todas las asignaciones, incluidas las que repiten permutaciones de recipientes y las que violan la capacidad desde el primer objeto. Solo sirve como referencia de corrección.
+  \item \textbf{Backtracking.} Evita esas asignaciones con tres podas; por eso es la estrategia exacta más rápida en nuestras instancias: en Python con $n=16$ la tabulación tarda unas 47 veces más. Con respuesta \emph{sí} termina en cuanto encuentra una solución; con respuesta \emph{no} debe agotar el árbol podado, y ahí crece exponencialmente (de 15.96\,ms en $n=22$ a 2\,460\,ms en $n=28$ en C).
+  \item \textbf{Memorización contra tabulación.} Hacen el mismo trabajo; la tabulación es más rápida en Python (el cociente memorización/tabulación fue en promedio 1.28), porque evita las llamadas recursivas y el diccionario. En C la diferencia casi desaparece en $n=16$ (0.97) y es de 2.30\texttimes\ en $n=22$.
+  \item \textbf{DP contra backtracking.} La DP tiene un tiempo predecible y no depende de $k$ ni de la respuesta (cociente sí/no en tabulación, Python $n=16$: 1.01), pero paga $\Theta(2^n)$ de memoria: el pico de Python en $n=16$ es 513\,KB frente a 1.6\,KB del backtracking.
+  \item \textbf{Voraz.} Es la más rápida (comparaciones del orden de $n^2/3$) pero sacrifica exactitud.
+  \item \textbf{Python contra C.} C es entre 26 y 110 veces más rápido; las curvas son paralelas en escala logarítmica, es decir, el lenguaje cambia la constante pero no el orden de crecimiento. Gracias a C llegamos a $n=28$ en backtracking.
+\end{itemize}
+
+\subsection{Influencia del tamaño, de la estructura y de la variabilidad}
+
+\textbf{Tamaño.} Cada objeto adicional multiplica el tiempo de la DP por cerca de 2.2, el del backtracking en respuestas \emph{no} por unas 2.27 (en C, entre $n=16$ y $n=28$) y el de la exhaustiva por más de 10. El voraz casi no cambia.
+
+\textbf{Tipo de instancia (sí o no).} Es el factor que más afecta al backtracking: con respuesta sí, el tiempo en C en $n=28$ es unas 4\,251 veces menor que con respuesta no. Las DP y el voraz no dependen del tipo.
+
+\textbf{Variabilidad.} Medimos cada pareja (instancia, estrategia) una sola vez, así que la dispersión que observamos mezcla la diferencia entre instancias y el ruido de la medición. Para la DP el mínimo y el máximo de las 20 instancias están relativamente cerca (tabulación en Python, $n=16$: de 323.2 a 685.4\,ms), como era de esperar porque hace siempre el mismo trabajo. Para el backtracking la dispersión es grande (Python, $n=15$: de 1.212 a 13.15\,ms; C, $n=28$: de 271.7 a 18\,097\,ms), y es dispersión de la \emph{instancia}, no de la medición. La Figura~\ref{fig:bt} muestra las 20 mediciones individuales.
+
+\textbf{Estructura de las instancias.} Como los objetos miden entre 9 y 13 con $C=30$, cada recipiente lleva 2 o 3 objetos y el espacio sobrante es pequeño; esto hace que las respuestas \emph{no} con $k=\mathrm{OPT}-1$ obliguen a explorar bastante. No sabemos cómo se comportarían las estrategias con objetos muy pequeños (muchos por recipiente) o con una mezcla de grandes y pequeños.
+
+\subsection{Resultados inesperados}
+
+\begin{itemize}
+  \item \textbf{El acierto del voraz no es monótono.} Bajó hasta 30\,\% en $n=26$ y subió a 65\,\% en $n=28$. Con $K=20$ cada barra tiene un error de muestreo de unos 10 puntos porcentuales, así que lo más plausible es ruido de muestra y no una mejora real; no lo comprobamos con más instancias.
+  \item \textbf{No encontramos el cruce entre backtracking y DP.} Esperábamos que, al crecer $n$, el backtracking en respuestas \emph{no} terminara perdiendo contra la DP. Hasta $n=22$ (el límite de la DP) el backtracking sigue siendo unas 39 veces más rápido. La extrapolación del tiempo de la DP a $n=28$ (unos 55 s) sugiere que el cruce está más allá de lo que medimos, pero es una extrapolación.
+  \item \textbf{La diferencia memorización/tabulación en C cambia con $n$} (casi nula en $n=16$, 2.30\texttimes\ en $n=22$). Una explicación plausible es el patrón de acceso a memoria (recursión sobre una tabla grande), pero no la verificamos con un perfilador.
+\end{itemize}
+
+\subsection{Limitaciones, ruido y sesgo}
+
+\begin{itemize}
+  \item \textbf{Una sola familia de instancias} (tamaños uniformes en $[9,13]$, $C=30$): las conclusiones sobre el backtracking y el voraz pueden no extenderse a otras distribuciones.
+  \item \textbf{$K=20$ instancias por tamaño} es una muestra pequeña, sobre todo para el backtracking, cuyo tiempo varía mucho entre instancias.
+  \item \textbf{Una medición por instancia y una sola ejecución del experimento}: no hay repeticiones de la misma instancia para separar el ruido de la medición de la variación entre instancias.
+  \item \textbf{Entorno de medición:} los dos laptops son equipos personales con Windows, medidos con otros programas del sistema en segundo plano, y la nube es una máquina virtual con 2 núcleos compartida con otros procesos; en los tiempos del orden de microsegundos (voraz) el ruido del temporizador y del sistema puede ser comparable a la medición. Solo medimos tres equipos que difieren a la vez en procesador, memoria, versión de Python y versión de gcc, así que no podemos separar el efecto de cada factor.
+  \item \textbf{Sesgo de selección:} conservamos las primeras 20 instancias no triviales de cada tamaño; el filtro favorece instancias donde la respuesta no se refuta sumando.
+  \item \textbf{Cálculo del óptimo:} para $n>22$ el OPT se obtuvo con nuestro backtracking, validado contra la DP solo hasta $n=22$.
+  \item \textbf{DP limitada a $n\le22$} por tiempo y memoria; por eso la comparación directa con el backtracking llega hasta ese tamaño.
+\end{itemize}
+En conjunto, las conclusiones sobre el \emph{orden de crecimiento} y la comparación entre estrategias son sólidas porque cada estrategia sigue la curva teórica en todo el rango medido. Son más débiles las conclusiones sobre cifras absolutas, sobre el voraz en tamaños grandes y sobre el comportamiento del backtracking en otras familias de instancias.
+
+\subsection{Preguntas abiertas y experimentos futuros}
+
+\begin{itemize}
+  \item ¿A partir de qué $n$ la DP supera al backtracking en respuestas \emph{no}? (Requiere una DP en C con $n\ge 26$: la tabla de $2^{26}$ enteros ocupa unos 256\,MB.)
+  \item ¿Cómo cambian los resultados con otras familias de instancias (objetos pequeños, mezcla de tamaños, capacidades grandes)?
+  \item ¿Cuánto se reduce el error del voraz con heurísticas mejores (Best Fit Decreasing, búsqueda local)?
+  \item Repetir cada medición varias veces por instancia y en varios equipos para cuantificar el ruido.
+  \item Medir la memoria también en C.
+\end{itemize}
+
+\section{Conclusiones}\label{sec:conclusiones}
+
+\begin{enumerate}
+  \item \textbf{Hallazgos clave.} Las cuatro estrategias exactas devuelven siempre la misma respuesta, pero a costos muy distintos: la exhaustiva es inviable desde $n\approx10$; el backtracking con poda fue la más rápida pero con tiempo muy variable en respuestas negativas; la DP tiene un tiempo predecible $\Theta(n\,2^n)$ a cambio de memoria exponencial; el voraz es el más rápido pero no es exacto (acierto de 30\,\% en el peor tamaño medido). Los conteos teóricos explican los tiempos medidos en todos los casos en que se pueden calcular.
+  \item \textbf{Implicaciones prácticas.} Para $n$ pequeño o mediano, el backtracking con buenas podas es una buena opción exacta; si se necesita un tiempo predecible y $n\lesssim22$, la DP sobre subconjuntos; si basta una respuesta aproximada y $n$ es grande, FFD. Implementar en C reduce los tiempos unas 26 a 110 veces, pero no cambia qué algoritmos son viables. Al cambiar de equipo los tiempos variaron hasta unas 4,8 veces (en Python, la nube frente al Laptop~1) y nada en la forma del crecimiento ni en el orden entre estrategias.
+  \item \textbf{Lecciones aprendidas.} Contar la operación básica y dividir el tiempo entre ese conteo es una forma sencilla de comprobar un análisis teórico. El filtro de instancias triviales fue decisivo: sin él, muchas respuestas \emph{no} se descartaban solo sumando y el experimento medía poco. Y las comparaciones entre estrategias dependen de la familia de instancias, por lo que hay que reportarla.
+  \item \textbf{Uso de IA.} \porcompletar{[COMPLETAR POR EL GRUPO: borrador a ajustar con lo que realmente hicieron.]} Usamos Claude (Anthropic) como asistente para escribir el código del notebook, las estrategias en Python y en C, las pruebas automáticas, el análisis de complejidad y el borrador de este informe. \porcompletar{[Indicar quién revisó qué: p. ej., quién leyó y entendió cada algoritmo, quién ejecutó el experimento en su equipo y qué se verificó a mano. Indicar también qué errores de la IA se encontraron y corrigieron.]} Para limitar el riesgo de errores de la IA, validamos las estrategias exactas contra una fuerza bruta de referencia, verificamos propiedades matemáticas con pruebas automáticas y comprobamos que Python y C dan las mismas respuestas en todas las instancias.
+  \item \textbf{Trabajo futuro.} Ver las preguntas abiertas de la sección anterior.
+\end{enumerate}
+
+\begin{thebibliography}{99}
+\bibitem{garey} M.~R. Garey y D.~S. Johnson, \emph{Computers and Intractability: A Guide to the Theory of NP-Completeness}, W.~H. Freeman, 1979 (problema ``Bin Packing'' [SR1]).
+\bibitem{levitin} A.~Levitin, \emph{Introduction to the Design and Analysis of Algorithms}, 3.ª ed., Pearson, 2012.
+\bibitem{clrs} T.~H. Cormen, C.~E. Leiserson, R.~L. Rivest y C.~Stein, \emph{Introduction to Algorithms}, 4.ª ed., MIT Press, 2022.
+\bibitem{johnson74} D.~S. Johnson, A.~Demers, J.~D. Ullman, M.~R. Garey y R.~L. Graham, ``Worst-case performance bounds for simple one-dimensional packing algorithms'', \emph{SIAM Journal on Computing}, 3(4):299--325, 1974.
+\bibitem{dosa} G.~Dósa, ``The tight bound of First Fit Decreasing bin-packing algorithm is FFD(I) $\le$ 11/9 OPT(I) + 6/9'', en \emph{Combinatorics, Algorithms, Probabilistic and Experimental Methodologies (ESCAPE 2007)}, LNCS 4614, Springer, pp.~1--11, 2007.
+\bibitem{martello} S.~Martello y P.~Toth, \emph{Knapsack Problems: Algorithms and Computer Implementations}, Wiley, 1990 (cap.~8, ``Bin packing problem'').
+\bibitem{mcgeoch} C.~C. McGeoch, \emph{A Guide to Experimental Algorithmics}, Cambridge University Press, 2012.
+\bibitem{johnson02} D.~S. Johnson, ``A theoretician's guide to the experimental analysis of algorithms'', en \emph{Data Structures, Near Neighbor Searches, and Methodology: Fifth and Sixth DIMACS Implementation Challenges}, American Mathematical Society, pp.~215--250, 2002.
+\bibitem{perf} Python Software Foundation, documentación de \texttt{time.perf\_counter} y \texttt{tracemalloc}, \url{https://docs.python.org/3/library/time.html}.
+\end{thebibliography}
+
+\section*{Anexos}
+
+\begin{itemize}
+  \item \textbf{Código} (zip \texttt{codigo\_y\_datos.zip}): \texttt{proyecto\_bin\_packing.ipynb}, \texttt{bin\_packing.c}, \texttt{codigo/algoritmos.py} y las pruebas unitarias \texttt{codigo/test\_algoritmos.py}. Enlace al repositorio: \porcompletar{[COMPLETAR: enlace a GitHub u otro repositorio]}.
+  \item \textbf{Datos del experimento:} \texttt{resultados\_python\_<equipo>.csv}, \texttt{resultados\_c\_<equipo>.csv}, \texttt{resumen\_<equipo>.json} e \texttt{instancias.txt}. Enlace: \porcompletar{[COMPLETAR: enlace a los datos]}.
+  \item \textbf{Figuras} en formato PNG (carpeta \texttt{figuras/}).
+\end{itemize}
+
+\appendix
+\section{Estadísticas completas (respuesta no)}\label{ap:stats}
+
+Mínimo, máximo, promedio y mediana de las $K=20$ mediciones de cada combinación (ms).
+
+\begin{table}[H]
+\centering\scriptsize
+\begin{tabular}{@{}lccrrrr@{}}
+\toprule
+Estrategia & $n$ & $K$ & Mínimo & Máximo & Promedio & Mediana \\
+\midrule
+Exhaustiva & 8 & 20 & 7.492 & 23.35 & 12.62 & 10.96 \\
+Exhaustiva & 9 & 20 & 29.52 & 964.5 & 588.8 & 605.3 \\
+Exhaustiva & 10 & 20 & 2\,118 & 2\,745 & 2\,449 & 2\,485 \\
+\midrule
+Backtracking & 8 & 20 & 0.0203 & 0.0863 & 0.0454 & 0.0357 \\
+Backtracking & 9 & 20 & 0.0606 & 0.4319 & 0.1541 & 0.1122 \\
+Backtracking & 10 & 20 & 0.0662 & 0.3249 & 0.1815 & 0.1708 \\
+Backtracking & 11 & 20 & 0.1300 & 0.7746 & 0.2927 & 0.1989 \\
+Backtracking & 12 & 20 & 0.2852 & 1.860 & 0.8772 & 0.7816 \\
+Backtracking & 13 & 20 & 0.2422 & 2.314 & 0.8545 & 0.6214 \\
+Backtracking & 14 & 20 & 0.2963 & 6.749 & 2.273 & 1.952 \\
+Backtracking & 15 & 20 & 1.212 & 13.15 & 5.564 & 4.920 \\
+Backtracking & 16 & 20 & 1.967 & 30.49 & 8.705 & 6.746 \\
+\midrule
+Memorización & 8 & 20 & 0.6162 & 2.118 & 0.9515 & 0.6854 \\
+Memorización & 9 & 20 & 1.436 & 6.018 & 2.326 & 1.527 \\
+Memorización & 10 & 20 & 3.196 & 8.546 & 4.639 & 3.498 \\
+Memorización & 11 & 20 & 7.123 & 15.71 & 9.704 & 8.886 \\
+Memorización & 12 & 20 & 17.33 & 48.78 & 23.28 & 20.48 \\
+Memorización & 13 & 20 & 36.57 & 81.43 & 52.15 & 50.95 \\
+Memorización & 14 & 20 & 88.44 & 139.6 & 107.0 & 106.1 \\
+Memorización & 15 & 20 & 206.2 & 339.5 & 250.9 & 250.7 \\
+Memorización & 16 & 20 & 429.6 & 805.3 & 524.6 & 496.5 \\
+\midrule
+Tabulación & 8 & 20 & 0.4850 & 1.902 & 0.7538 & 0.4932 \\
+Tabulación & 9 & 20 & 1.097 & 5.164 & 1.780 & 1.147 \\
+Tabulación & 10 & 20 & 2.431 & 6.620 & 3.811 & 2.970 \\
+Tabulación & 11 & 20 & 5.352 & 14.22 & 8.512 & 7.446 \\
+Tabulación & 12 & 20 & 11.85 & 29.07 & 15.78 & 14.64 \\
+Tabulación & 13 & 20 & 28.82 & 77.02 & 39.83 & 38.40 \\
+Tabulación & 14 & 20 & 64.01 & 105.7 & 82.39 & 81.83 \\
+Tabulación & 15 & 20 & 156.2 & 376.9 & 203.1 & 195.7 \\
+Tabulación & 16 & 20 & 323.2 & 685.4 & 412.3 & 394.5 \\
+\midrule
+Voraz (FFD) & 8 & 20 & 0.00510 & 0.0216 & 0.00940 & 0.00735 \\
+Voraz (FFD) & 9 & 20 & 0.00710 & 0.0227 & 0.0104 & 0.00915 \\
+Voraz (FFD) & 10 & 20 & 0.00740 & 0.0234 & 0.0136 & 0.0118 \\
+Voraz (FFD) & 11 & 20 & 0.0110 & 0.0238 & 0.0158 & 0.0140 \\
+Voraz (FFD) & 12 & 20 & 0.0115 & 0.0328 & 0.0158 & 0.0138 \\
+Voraz (FFD) & 13 & 20 & 0.0132 & 0.0263 & 0.0181 & 0.0174 \\
+Voraz (FFD) & 14 & 20 & 0.0140 & 0.0306 & 0.0187 & 0.0154 \\
+Voraz (FFD) & 15 & 20 & 0.0147 & 0.0346 & 0.0217 & 0.0218 \\
+Voraz (FFD) & 16 & 20 & 0.0151 & 0.0381 & 0.0210 & 0.0164 \\
+\bottomrule
+\end{tabular}
+\caption{Python (ms).}
+\end{table}
+
+\begin{table}[H]
+\centering\scriptsize
+\begin{tabular}{@{}lccrrrr@{}}
+\toprule
+Estrategia & $n$ & $K$ & Mínimo & Máximo & Promedio & Mediana \\
+\midrule
+Exhaustiva & 8 & 20 & 0.0905 & 0.2436 & 0.1246 & 0.0912 \\
+Exhaustiva & 9 & 20 & 0.2865 & 8.259 & 5.506 & 5.760 \\
+Exhaustiva & 10 & 20 & 17.39 & 35.37 & 22.25 & 21.63 \\
+\midrule
+Backtracking & 8 & 20 & 0.00060 & 0.00140 & 0.00088 & 0.00085 \\
+Backtracking & 9 & 20 & 0.00150 & 0.00530 & 0.00305 & 0.00270 \\
+Backtracking & 10 & 20 & 0.00170 & 0.00450 & 0.00297 & 0.00280 \\
+Backtracking & 11 & 20 & 0.00270 & 0.00950 & 0.00493 & 0.00430 \\
+Backtracking & 12 & 20 & 0.00660 & 0.1726 & 0.0218 & 0.0106 \\
+Backtracking & 13 & 20 & 0.00530 & 0.0373 & 0.0126 & 0.0117 \\
+Backtracking & 14 & 20 & 0.00530 & 0.0652 & 0.0326 & 0.0329 \\
+Backtracking & 15 & 20 & 0.0210 & 0.8488 & 0.0918 & 0.0512 \\
+Backtracking & 16 & 20 & 0.0327 & 0.9212 & 0.1334 & 0.0693 \\
+Backtracking & 18 & 20 & 0.0874 & 2.288 & 0.6528 & 0.3875 \\
+Backtracking & 20 & 20 & 0.4776 & 6.221 & 2.372 & 1.728 \\
+Backtracking & 22 & 20 & 2.190 & 43.11 & 15.96 & 14.85 \\
+Backtracking & 24 & 20 & 5.519 & 193.2 & 45.08 & 25.82 \\
+Backtracking & 26 & 20 & 20.78 & 1\,170 & 191.3 & 79.14 \\
+Backtracking & 28 & 20 & 271.7 & 18\,097 & 2\,460 & 1\,314 \\
+\midrule
+Memorización & 8 & 20 & 0.0166 & 0.0265 & 0.0194 & 0.0184 \\
+Memorización & 9 & 20 & 0.0360 & 0.0564 & 0.0425 & 0.0410 \\
+Memorización & 10 & 20 & 0.0782 & 0.2385 & 0.0976 & 0.0872 \\
+Memorización & 11 & 20 & 0.1616 & 0.2467 & 0.1936 & 0.1930 \\
+Memorización & 12 & 20 & 0.3352 & 0.9943 & 0.5011 & 0.4602 \\
+Memorización & 13 & 20 & 0.7756 & 3.450 & 1.306 & 1.147 \\
+Memorización & 14 & 20 & 1.602 & 4.297 & 2.085 & 1.829 \\
+Memorización & 15 & 20 & 3.285 & 6.597 & 4.200 & 3.647 \\
+Memorización & 16 & 20 & 7.080 & 12.28 & 8.781 & 8.586 \\
+Memorización & 18 & 20 & 38.38 & 84.57 & 55.18 & 52.88 \\
+Memorización & 20 & 20 & 258.6 & 355.9 & 289.0 & 287.7 \\
+Memorización & 22 & 20 & 1\,348 & 1\,751 & 1\,436 & 1\,413 \\
+\midrule
+Tabulación & 8 & 20 & 0.0141 & 0.0252 & 0.0178 & 0.0166 \\
+Tabulación & 9 & 20 & 0.0406 & 0.0643 & 0.0476 & 0.0474 \\
+Tabulación & 10 & 20 & 0.0970 & 0.1210 & 0.1029 & 0.1013 \\
+Tabulación & 11 & 20 & 0.1828 & 0.2448 & 0.2073 & 0.2047 \\
+Tabulación & 12 & 20 & 0.3889 & 0.6694 & 0.5035 & 0.4901 \\
+Tabulación & 13 & 20 & 0.8958 & 3.803 & 1.556 & 1.164 \\
+Tabulación & 14 & 20 & 1.797 & 5.113 & 2.560 & 1.948 \\
+Tabulación & 15 & 20 & 3.516 & 5.257 & 4.143 & 3.777 \\
+Tabulación & 16 & 20 & 7.237 & 11.41 & 9.018 & 9.060 \\
+Tabulación & 18 & 20 & 33.39 & 52.46 & 40.91 & 41.64 \\
+Tabulación & 20 & 20 & 133.5 & 194.5 & 148.7 & 145.4 \\
+Tabulación & 22 & 20 & 583.1 & 773.6 & 624.1 & 612.4 \\
+\midrule
+Voraz (FFD) & 8 & 20 & 0.00010 & 0.00040 & 0.00024 & 0.00020 \\
+Voraz (FFD) & 9 & 20 & 0.00030 & 0.00050 & 0.00039 & 0.00040 \\
+Voraz (FFD) & 10 & 20 & 0.00030 & 0.00060 & 0.00043 & 0.00040 \\
+Voraz (FFD) & 11 & 20 & 0.00020 & 0.00050 & 0.00034 & 0.00030 \\
+Voraz (FFD) & 12 & 20 & 0.00030 & 0.00180 & 0.00059 & 0.00050 \\
+Voraz (FFD) & 13 & 20 & 0.00040 & 0.00120 & 0.00068 & 0.00070 \\
+Voraz (FFD) & 14 & 20 & 0.00040 & 0.00120 & 0.00061 & 0.00060 \\
+Voraz (FFD) & 15 & 20 & 0.00040 & 0.00100 & 0.00065 & 0.00065 \\
+Voraz (FFD) & 16 & 20 & 0.00060 & 0.00100 & 0.00074 & 0.00070 \\
+Voraz (FFD) & 18 & 20 & 0.00070 & 0.00140 & 0.00088 & 0.00080 \\
+Voraz (FFD) & 20 & 20 & 0.00080 & 0.00140 & 0.00100 & 0.00100 \\
+Voraz (FFD) & 22 & 20 & 0.00080 & 0.00130 & 0.00108 & 0.00110 \\
+Voraz (FFD) & 24 & 20 & 0.00060 & 0.00140 & 0.00110 & 0.00110 \\
+Voraz (FFD) & 26 & 20 & 0.00110 & 0.00150 & 0.00124 & 0.00120 \\
+Voraz (FFD) & 28 & 20 & 0.00120 & 0.00280 & 0.00146 & 0.00135 \\
+\bottomrule
+\end{tabular}
+\caption{C (ms).}
+\end{table}
+
+\section{Tiempos promedio con respuesta sí}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l*{5}{r}@{}}
+\toprule
+Estrategia & \multicolumn{5}{c}{$n$ (Python)} \\
+\cmidrule(l){2-6}
+ & 8 & 10 & 12 & 14 & 16 \\
+\midrule
+Exhaustiva & 2.434 & 209.6 & -- & -- & -- \\
+Backtracking & 0.0225 & 0.0371 & 0.0758 & 0.0272 & 0.0316 \\
+Memorización & 0.8026 & 4.674 & 23.90 & 110.6 & 548.2 \\
+Tabulación & 0.6207 & 3.844 & 18.48 & 95.45 & 417.8 \\
+Voraz (FFD) & 0.00822 & 0.0152 & 0.0209 & 0.0206 & 0.0240 \\
+\bottomrule
+\end{tabular}
+\caption{Python, respuesta \textbf{sí}: tiempo promedio en ms.}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l*{11}{r}@{}}
+\toprule
+Estrategia & \multicolumn{11}{c}{$n$ (C)} \\
+\cmidrule(l){2-12}
+ & 8 & 10 & 12 & 14 & 16 & 18 & 20 & 22 & 24 & 26 & 28 \\
+\midrule
+Exhaustiva & 0.0228 & 1.678 & -- & -- & -- & -- & -- & -- & -- & -- & -- \\
+Backtracking & 0.00055 & 0.00055 & 0.00081 & 0.00085 & 0.00134 & 0.00117 & 0.00147 & 0.00260 & 0.00455 & 0.00600 & 0.5787 \\
+Memorización & 0.0217 & 0.0887 & 0.5340 & 2.237 & 8.859 & 53.35 & 305.1 & 1\,415 & -- & -- & -- \\
+Tabulación & 0.0188 & 0.1080 & 0.6329 & 2.391 & 8.636 & 39.13 & 148.8 & 610.9 & -- & -- & -- \\
+Voraz (FFD) & 0.00029 & 0.00038 & 0.00057 & 0.00071 & 0.00076 & 0.00091 & 0.00099 & 0.00118 & 0.00112 & 0.00121 & 0.00122 \\
+\bottomrule
+\end{tabular}}
+\caption{C, respuesta \textbf{sí}: tiempo promedio en ms.}
+\end{table}
+
+\end{document}
